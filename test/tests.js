@@ -8,11 +8,16 @@ import {
   renderSubmetrics,
   renderPerHandTiming,
   renderNoteStrip,
-  renderVelocityChart,
   renderFindings,
   renderFlags,
-  renderHistorySparkline,
+  renderPatterns,
 } from "../src/ui.js";
+import { renderRadar, renderVelocityChart, renderProgress, trend } from "../src/charts.js";
+import { analyzeHistory, findPatterns, consistentNotes, MIN_RUNS } from "../src/patterns.js";
+import { describeMetrics } from "../src/metric-info.js";
+import { buildSteps } from "../src/guide.js";
+import { dueBeats } from "../src/metronome.js";
+import { Recorder } from "../src/midi.js";
 
 // ---------------------------------------------------------------------------
 // Scale generation (§3 / DOCUMENTATION.md §3)
@@ -423,19 +428,22 @@ test("report renderers: all of them run against a real run object without throwi
   const findingsEl = document.createElement("ul");
   const flags = div();
   const spark = div();
-  const canvas = document.createElement("canvas");
-  canvas.width = 900;
-  canvas.height = 260;
+  const chart = div();
+  const radar = div();
 
   renderSubmetrics(bars, run);
   renderPerHandTiming(perhand, run);
   renderNoteStrip(strip, run);
-  renderVelocityChart(canvas, run);
+  renderVelocityChart(chart, run);
+  renderRadar(radar, run);
   renderFindings(findingsEl, generateFindings(run));
   renderFlags(flags, run);
-  renderHistorySparkline(spark, [run]);
+  renderProgress(spark, analyzeHistory([run, run]));
 
-  assert(bars.childElementCount > 0, "sub-metric bars rendered nothing");
+  assertEqual(bars.childElementCount, 8, "one row per headline metric");
+  assertEqual(chart.querySelectorAll("path.series").length, 3, "two hands and the ideal line");
+  assertEqual(radar.querySelectorAll(".radar-dot").length, 8, "one point per headline metric");
+  assertEqual(spark.childElementCount, 8, "one progress chart per headline metric");
   assert(perhand.querySelector("table") !== null, "per-hand timing table missing");
   assert(strip.childElementCount > 0, "note strip rendered nothing");
   assert(findingsEl.childElementCount > 0, "findings list rendered nothing");
@@ -496,4 +504,140 @@ test("deployment: index.html uses relative asset paths, not absolute ones", asyn
   const html = await fetch("../index.html").then((r) => r.text());
   const absolute = [...html.matchAll(/(?:src|href)="(\/[^"]*)"/g)].map((m) => m[1]);
   assertDeepEqual(absolute, [], "absolute asset paths break any non-root deploy");
+});
+
+// ---------------------------------------------------------------------------
+// Recorder, metronome, and the beginner-facing report layer
+// ---------------------------------------------------------------------------
+
+test("recorder: keys still held at Stop are kept, closed at the stop time", () => {
+  const input = {};
+  const rec = new Recorder(input);
+  rec.start();
+  input.onmidimessage({ data: [0x90, 60, 50], timeStamp: 100 });
+  input.onmidimessage({ data: [0x90, 48, 40], timeStamp: 105 });
+  input.onmidimessage({ data: [0x80, 48, 0], timeStamp: 300 });
+  const { events } = rec.stop(500);
+  assertDeepEqual(events, [
+    { pitch: 48, velocity: 40, onset: 105, offset: 300 },
+    { pitch: 60, velocity: 50, onset: 100, offset: 500 },
+  ]);
+});
+
+test("metronome: beats sit exactly on the user's tempo, accented every fourth", () => {
+  const { beats, nextBeat } = dueBeats(10, 0, 80, 10, 14);
+  assertEqual(beats.length, 6, "80 BPM = 0.75 s apart, so 6 beats start within 4 s");
+  beats.forEach((b, i) => assertClose(b.time, 10 + i * 0.75, 1e-9));
+  assertDeepEqual(beats.filter((b) => b.accent).map((b) => b.beat), [0, 4]);
+  assertEqual(nextBeat, 6);
+});
+
+test("metronome: after a stall it rejoins the same grid instead of bunching up clicks", () => {
+  const { beats } = dueBeats(0, 1, 60, 5.5, 7.5);
+  assertDeepEqual(beats.map((b) => b.time), [6, 7]);
+});
+
+test("unmeasured metrics are blank on the spider chart and in the guide, never zero", () => {
+  const expected = generateSequence(CONFIG);
+  const { events } = buildCleanRunEvents(CONFIG, expected);
+  const run = analyzeRun(CONFIG, events.slice(0, -1), false);
+  assertEqual(run.handMismatch, true);
+  const missing = describeMetrics(run).filter((m) => m.closeness === null).map((m) => m.key);
+  assertDeepEqual(missing, ["evenness", "tempo", "sync"]);
+  const radar = document.createElement("div");
+  renderRadar(radar, run);
+  assertEqual(radar.querySelectorAll(".radar-dot").length, 5, "no point drawn for an unmeasured metric");
+  const text = JSON.stringify(buildSteps(run));
+  assert(!/NaN|undefined|null of|false/.test(text), `guide leaked a bad value: ${text}`);
+});
+
+test("guide: every step points at something that exists on the report", async () => {
+  const expected = generateSequence(CONFIG);
+  const { events } = buildCleanRunEvents(CONFIG, expected);
+  const run = analyzeRun(CONFIG, events, false);
+  const html = await fetch("../index.html").then((r) => r.text());
+  const page = new DOMParser().parseFromString(html, "text/html");
+  renderSubmetrics(page.getElementById("submetric-bars"), run);
+  const broken = buildSteps(run).map((s) => s.target).filter((t) => !page.querySelector(t));
+  assertDeepEqual(broken, []);
+});
+
+// ---------------------------------------------------------------------------
+// Habits across runs (§9). The point is separating what repeats from what doesn't, so
+// most of these check that something is NOT reported.
+// ---------------------------------------------------------------------------
+
+// A clean run with optional faults: lead (ms the left hand is early) and heavy
+// ([note index, extra velocity] in the right hand).
+function savedRun({ lead = 0, heavy = null, miss = null, notes = 29 } = {}) {
+  const expected = generateSequence(CONFIG);
+  const T = 60000 / (CONFIG.bpm * CONFIG.notesPerBeat);
+  const events = [];
+  for (let i = 0; i < notes; i++) {
+    const u = i <= 14 ? i / 14 : (28 - i) / 14;
+    const v = Math.round(40 + u * 56);
+    const on = 1000 + i * T;
+    events.push({ pitch: expected.LH[i], velocity: v, onset: on - lead, offset: on + T - lead });
+    if (i === miss) continue;
+    events.push({ pitch: expected.RH[i], velocity: v + (heavy && heavy[0] === i ? heavy[1] : 0), onset: on, offset: on + T });
+  }
+  return { runId: "t", timestamp: 0, config: CONFIG, events, pedalDetected: false };
+}
+const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+const habits = (history) => findPatterns(analyzeHistory(history)).patterns.map((p) => p.text);
+
+test("habits: nothing is called a habit before the minimum number of runs", () => {
+  assertDeepEqual(habits(times(MIN_RUNS - 1, () => savedRun({ lead: 30 }))), []);
+  assertEqual(habits(times(MIN_RUNS, () => savedRun({ lead: 30 }))).length, 1);
+});
+
+test("habits: a repeated fault is reported with its evidence, a one-off is not", () => {
+  const repeated = findPatterns(analyzeHistory(times(10, (i) => savedRun({ lead: i < 8 ? 20 : 0 })))).patterns;
+  assertEqual(repeated[0].text, "Your left hand lands before your right.");
+  assert(repeated[0].evidence.includes("8 of 10") && repeated[0].evidence.includes("20 ms"), repeated[0].evidence);
+  assertDeepEqual(habits(times(10, (i) => savedRun({ lead: i === 9 ? 40 : 0 }))), [], "one bad run, even the latest");
+});
+
+test("habits: a fixed habit drops off once it leaves the recent window", () => {
+  assertDeepEqual(habits([...times(20, () => savedRun({ lead: 30 })), ...times(10, () => savedRun())]), []);
+});
+
+test("habits: one consistently heavy note is found by name, without using fingering", () => {
+  const found = habits(times(6, () => savedRun({ heavy: [3, 14] })));
+  assert(found.includes("Your right hand lands too hard on F4 going up."), JSON.stringify(found));
+  const early = habits(times(4, () => savedRun({ heavy: [3, 14] })));
+  assert(!early.some((t) => t.includes("F4")), "four runs are too few to single out a note");
+});
+
+test("habits: a bulging crescendo is not mistaken for heavy notes", () => {
+  const bulge = times(29, (i) => 18 * Math.sin((Math.PI * (i <= 14 ? i : 28 - i)) / 14));
+  assertDeepEqual(consistentNotes(times(10, () => bulge), 8, [14]), []);
+});
+
+test("habits: runs with missed notes count towards accuracy and nothing else", () => {
+  const result = findPatterns(analyzeHistory(times(5, () => savedRun({ miss: 10 }))));
+  assertDeepEqual(result.patterns.map((p) => p.family), ["accuracy"]);
+  assertEqual(result.leftOut, 5);
+});
+
+test("habits: abandoned and damaged runs are ignored", () => {
+  assertEqual(analyzeHistory([savedRun({ notes: 8 }), { runId: "broken" }, savedRun()]).length, 1);
+});
+
+test("habits: the panel explains itself with too little history, and lists habits with enough", () => {
+  const parts = () => ({ note: document.createElement("p"), list: document.createElement("ol"), thisRun: document.createElement("details") });
+  const early = parts();
+  renderPatterns(early, findPatterns(analyzeHistory([savedRun()])), MIN_RUNS);
+  assert(early.note.textContent.includes("2 more runs") && early.thisRun.open, early.note.textContent);
+  const later = parts();
+  renderPatterns(later, findPatterns(analyzeHistory(times(5, () => savedRun({ lead: 30 })))), MIN_RUNS);
+  assert(later.list.childElementCount === 1 && !later.thisRun.open);
+});
+
+test("progress: ordinary ups and downs are not called progress", () => {
+  assertEqual(trend([0.5, 0.6, 0.5]), null, "too few runs to say");
+  assertEqual(trend([0.5, 0.7, 0.4, 0.6, 0.7, 0.5, 0.6]).key, "flat");
+  assertEqual(trend([0.4, 0.42, 0.38, 0.4, 0.41, 0.39, 0.9]).key, "flat", "one good run is not progress");
+  assertEqual(trend([0.4, 0.42, 0.38, 0.4, 0.8, 0.82, 0.8]).key, "up");
+  assertEqual(trend([0.8, 0.82, 0.8, 0.4, 0.42, 0.38]).key, "down");
 });

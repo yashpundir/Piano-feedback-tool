@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+<head><meta charset="UTF-8" /><title>Demo loader</title></head>
+<body>
+<script type="module">
+  // Loads the real app with a simulated piano plugged in, so the whole flow can be tried
+  // without hardware. The app's own code is untouched: only the browser's MIDI entry
+  // point and localStorage are replaced, and only on this page.
+  const html = await fetch("../index.html").then((r) => r.text());
+  const inject = '<base href="../" /><script src="test/fake-midi.js"></' + 'script>';
+  document.open();
+  document.write(html.replace("<head>", "<head>" + inject));
+  document.close();
+</script>
+</body>
+</html>

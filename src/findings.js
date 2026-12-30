@@ -1,4 +1,5 @@
-// Turns the metrics object into at most three prioritised, plain-English findings (§6, Layer 3).
+// Turns ONE run's metrics into at most three prioritised, plain-English findings (§9).
+// Habits across runs, which the report leads with, are in patterns.js.
 // Pedal and hand-mismatch flags are surfaced separately by the caller — they are reliability
 // warnings, not findings to rank against the rest.
 export function generateFindings(run) {
@@ -77,7 +78,7 @@ export function generateFindings(run) {
     if (m.timing.jitter > 0.08) {
       candidates.push({
         severity: m.timing.jitter * 8,
-        text: `Individual notes land unevenly — timing jitter is ${(m.timing.jitter * 100).toFixed(0)}% of a beat.`,
+        text: `Individual notes land unevenly — timing jitter is ${(m.timing.jitter * 100).toFixed(0)}% of a note's length.`,
       });
     }
   }

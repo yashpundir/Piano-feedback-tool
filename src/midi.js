@@ -33,8 +33,14 @@ export class Recorder {
     this._open.clear();
   }
 
-  stop() {
+  // Keys still down when Stop is pressed were really played, so they are closed at the
+  // stop time rather than discarded. `now` is on the same clock as msg.timeStamp.
+  stop(now = performance.now()) {
     this.recording = false;
+    for (const open of this._open.values()) {
+      this.events.push({ ...open, offset: Math.max(now, open.onset) });
+    }
+    this._open.clear();
     return { events: this.events.slice(), pedalDetected: this.pedalDetected };
   }
 

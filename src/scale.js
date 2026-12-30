@@ -22,7 +22,7 @@ export const ROOT_PITCH = {
 // about the notes it did. It also made the app structurally incapable of noticing any
 // fault that is not a thumb fault — a weak 4th finger, for instance.
 //
-// The replacement, planned in DOCUMENTATION.md §14, finds uneven notes EMPIRICALLY:
+// The replacement, src/patterns.js (DOCUMENTATION.md §9), finds uneven notes EMPIRICALLY:
 // aggregate each note position's residual across runs and flag the positions that are
 // both large and repeated. That needs no fingering knowledge and works for any hand.
 //

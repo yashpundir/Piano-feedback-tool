@@ -56,7 +56,7 @@ The data structures are already general — see `DOCUMENTATION.md` §3 (storage 
 **Only the first of the two entries below is required.** Fingering no longer feeds any
 metric (see `DOCUMENTATION.md` §7.5 for why that changed), so a scale works with just its
 interval pattern. The fingering entry is optional and currently dormant — add it if you
-know the standard fingering, and it will be reused when the consistency detector lands.
+know the standard fingering, and it can be used to annotate the habits found by `src/patterns.js`.
 
 **1. The interval pattern**, as semitone offsets from the root, in `SCALES`:
 

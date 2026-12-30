@@ -43,6 +43,7 @@ python3 -m http.server 8000      # if you have Python
 
 - App: <http://localhost:8000>
 - Tests: <http://localhost:8000/test/>
+- No piano handy? <http://localhost:8000/test/demo.html> runs the app with a simulated one.
 
 ## Deploy
 
@@ -56,9 +57,10 @@ Working today: MIDI capture and device picking, C major in 1–4 octaves, and th
 metric set — timing (tempo offset, drift, jitter, per hand and combined), note accuracy
 by edit-distance alignment, dynamics (shape, range, reversals, lumpiness), hand
 synchronisation, per-note velocity and timing residuals, legato, hand balance and
-sustain-pedal detection. The report gives sub-metric bars, a per-note strip, a velocity chart against
-the ideal shape, prioritised plain-English findings, and `localStorage` history with JSON
-export.
+sustain-pedal detection. An optional metronome
+clicks at the target tempo. The report gives a spider chart, a per-note strip, a velocity chart against
+the ideal shape, up to three habits found across recent runs, progress charts, and a guided walkthrough for
+beginners, and `localStorage` history with JSON export.
 
 Deliberately **not** built yet: scales other than C major, Needleman–Wunsch alignment,
 and a calibrated 0–100 composite score. The last one is blocked on data, not code —
@@ -70,7 +72,8 @@ Honest caveats, with more in `DOCUMENTATION.md` §13 and §15:
 - The metrics' colour thresholds are informed guesses, not calibrated against real players.
 - Hand separation by onset clustering has not been validated against a player whose hands
   are badly out of sync — the case it is most likely to get wrong.
-- The metronome setting exists in the UI but produces no sound yet.
+- One missed or extra note makes the app skip timing and sync for that run, and can throw
+  off its other results. The report says so when it happens (`DOCUMENTATION.md` §6).
 
 ## Documentation
 

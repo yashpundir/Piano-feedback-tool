@@ -60,7 +60,7 @@ The player sets a tempo, plays a two-octave C major scale hands together, and ge
   and hand balance.
 - A per-note strip showing *where* in the scale each fault occurred, rather than a single
   averaged number.
-- At most three prioritised plain-English findings.
+- At most three habits to work on, drawn from recent runs rather than the latest one alone.
 - A stored history so the player can compare against their own previous runs.
 
 ### Design principle: location over magnitude
@@ -120,7 +120,7 @@ missing, shows a plain-language message naming Chrome rather than failing silent
 | Octaves $n$ | 2 | 1, 2, 3, 4 |
 | Target tempo | *user must set* | Required — no default is honest, and $T$ depends on it |
 | Notes per beat | 2 (eighths) | 1, 2 or 4 |
-| Metronome | off | **Setting is currently inert — see [§13](#13-implementation-status)** |
+| Metronome | off | Optional. One click per beat at the target tempo, every fourth accented |
 | Hand interval $\Delta$ | 12 semitones | Configurable |
 | Sustain pedal | not allowed | Detected and flagged |
 
@@ -174,7 +174,7 @@ moment. So one run produces $N$ onsets per hand, $2N$ MIDI note events in total.
 
 > **Dormant as of v1.** Nothing in the analysis path uses any of this. The thumb-crossing
 > metric it fed was removed — see §7.5 for why — and the tables are kept only to annotate
-> findings produced by the §14 consistency detector. The derivation below is documented
+> findings produced by the habit detector (§9). The derivation below is documented
 > because the data is still correct and will be reused, not because it is live.
 
 #### Why a one-octave array cannot simply be tiled
@@ -322,6 +322,9 @@ is ignored (this happens when a run starts mid-key-press). A second note-on for 
 already sounding overwrites the first — acceptable for scale practice, where genuine
 retriggering of a held key does not occur.
 
+Keys still held when Stop is pressed are kept, with the stop time as their offset. They
+were played, and discarding them would also unbalance the two hands' note counts.
+
 ---
 
 ## 6. Hand separation
@@ -374,8 +377,8 @@ right onset within a small time window of each other.
 
    $$w = \operatorname{clamp}\!\left(\frac{T}{2},\ 40\ \text{ms},\ 200\ \text{ms}\right)$$
 
-   Half a beat is wide enough to catch a badly unsynchronised pair and narrow enough
-   that it can never swallow the following beat.
+   Half a note interval is wide enough to catch a badly unsynchronised pair and narrow enough
+   that it can never swallow the following note.
 4. Within each cluster of exactly two events, the **lower pitch is the left hand** and
    the higher is the right.
 
@@ -403,6 +406,16 @@ singletons and the fallback threshold takes over — reintroducing the original 
 At 80 BPM in eighths, $w = 187.5$ ms, which is far beyond any plausible hand spread, so
 this is unlikely in practice. It has not been validated against a real player who
 struggles badly with synchronisation, which is the one population where it might matter.
+
+**A single missed or extra note is a separate, reproducible case.** Clustering separates
+every beat where both hands played. A beat with only one note is a cluster of one, so it
+falls back to $\sigma$ (54 by default), and 21 of the 29 left-hand notes lie at or above
+that. If the right hand misses note 11, the left hand's lone note there is filed as a
+right-hand note, the counts come out 28/29, and timing and sync are skipped. Because
+streams are compared by index, the notes after the gap are also judged one position out,
+which can create false dynamics and articulation findings. The report warns about this but
+does not correct it. `test/demo.html` has a "one missed note" player that shows it.
+Matching each note to its expected position in the scale would fix it.
 
 ### Pairing
 
@@ -489,7 +502,12 @@ $$\boxed{\ \text{jitter} = \frac{\sqrt{\dfrac{1}{N-1}\displaystyle\sum_i r_i^2}}
 | `jitter` | Individual notes landing early or late | Slowing down until notes are even |
 
 `drift` multiplies the per-note slope $b$ by the span of the run, so it reads as "the
-total tempo change from first interval to last, as a fraction of a beat."
+total tempo change from first interval to last, as a fraction of one note's length."
+
+> **Units.** $T$ is the length of one *note*, not one beat; the two are equal only at one
+> note per beat. Everything divided by $T$ is therefore a fraction of a note's length, and
+> the report labels it "% of a note". Earlier versions said "% of a beat", which at eighth
+> notes overstated every such figure by a factor of two.
 
 #### Why the three components exactly account for the error
 
@@ -826,7 +844,7 @@ rather than clean.
 ### 7.5 Per-note residuals
 
 Each note's deviation from where it should have been. These feed the per-note strip
-(§8), and are the raw material for the planned consistency detector (§14).
+(§8), and are the raw material for the habit detector (§9).
 
 $$\hat{v}_i = \min_j v_j + u_i\left(\max_j v_j - \min_j v_j\right)$$
 
@@ -892,7 +910,7 @@ limitations:
    own, whatever notes those happen to be. The method can *discover* the crossings rather
    than assume them.
 
-The replacement is the consistency detector in §14: aggregate each note position's
+The replacement is the habit detector, now built (§9): aggregate each note position's
 residual across runs and flag positions that are both large and repeated. Fingering
 returns only as an optional, hedged *annotation* on such a finding ("these are where the
 thumb typically crosses in this scale"), never as a filter on what is measured. The
@@ -946,7 +964,7 @@ interval, so one number means one musical thing at every tempo, and runs at diff
 tempos stay comparable in the history.
 
 **This does not make the number small.** A scale note's duration is naturally on the
-order of $T$ itself, so $\tilde{g}$ is the *fraction of a beat* by which the release was
+order of $T$ itself, so $\tilde{g}$ is the *fraction of a note's length* by which the release was
 early or late — a comfortable 0 to ±0.3, not a vanishing quantity. At 80 BPM in eighths
 ($T = 375$ ms):
 
@@ -1017,7 +1035,7 @@ The clearest case — two players whose means are identical:
 
 Same mean. Completely different playing. `var` is the only thing that separates them.
 
-Rough magnitudes, in the same "fraction of a beat" units as everything else in §7.6:
+Rough magnitudes, in the same "fraction of a note" units as everything else in §7.6:
 
 | `var` | Means |
 |---|---|
@@ -1086,36 +1104,67 @@ which parts of it not to trust.
 
 ## 8. Report UI
 
-Three layers, read top to bottom, each answering a different question.
+The page opens with the findings (§9), so the most useful lines come first, followed by the
+layers below, each answering a different question. Reliability flags sit above everything.
+
+### Reading help
+
+Three levels, none of which removes any detail:
+
+- **Tooltips** on every headline metric, spider-chart point, strip cell and chart position.
+- **A plain status** beside each number: On track, Getting there or Needs work. These are
+  the same 70% / 40% cuts described under Layer 2, so they are equally uncalibrated.
+- **"How do I read this?"**, top right, which walks through the report in 14 steps,
+  highlighting each part and explaining it with the player's own numbers.
+
+All wording and values for the headline metrics come from one place,
+`src/metric-info.js`. If a formula changes in §7, its description there must change too.
 
 ### Layer 1 — composite score
 
-*Am I improving?* One number plus a sparkline of previous runs.
+*Am I improving?*
 
-**v2 only — not implemented.** See [§14](#14-roadmap). What exists today in its place is
-a sparkline of timing jitter across stored runs, which needs no calibration.
+**The single number is v2 only and not implemented.** See [§14](#14-roadmap). In its place,
+"Your progress" shows one small chart per headline metric over the last 20 full runs, on
+the spider chart's scale. "Improving" or "Slipping" appears once there are six measured
+runs, and only if the median of the last three (so one odd run can't decide it) differs from the mean of the earlier ones by
+more than both 0.05 and the standard deviation of those earlier runs. This compares the
+player with themselves, so it needs no calibration.
 
-### Layer 2 — sub-metric bars
+This is not a repeat of "What to work on": that section says what to fix, and this one says
+whether fixing it is working. It also shows metrics with no fault to report.
+
+### Layer 2 — spider chart and numbers
+
+> **What is known and what is guessed.** The *edge* needs no data. It is fixed by the
+> exercise: every note right, 0 ms between hands, perfectly even spacing. What needs data is
+> everything short of it: how far from perfect is still good playing. The divisors below
+> decide how fast a point moves inwards, and those, with the 70% / 40% labels, are guesses
+> until they are calibrated against real players (§14, v2.1). Spokes are therefore not
+> comparable with each other: 80% on one is not "as good as" 80% on another.
 
 *What kind of problem do I have?* Timing vs dynamics vs sync vs legato vs balance.
 
-Implemented as raw-magnitude bars, **not** as calibrated scores. Each bar shows a
-"closeness to ideal" fill next to the raw value in its own units, so the player can see
+A spider chart with one spoke per metric, beside a list of the raw values in their own
+units. The distance from the centre is a display fraction, **not** a calibrated score, so the player can see
 at a glance which family of problem dominates without the app pretending to a precision
 it has not earned:
 
-| Bar | Raw value shown | Fill fraction |
+| Metric | Raw value shown | Distance from centre |
 |---|---|---|
 | Note accuracy | $\text{accuracy}$ as % | $\text{accuracy}$ |
 | Timing evenness | jitter as % | $1 - \text{jitter} / 0.2$ |
 | Tempo | signed offset as % | $1 - \lvert\text{offset}\rvert / 0.2$ |
 | Hand sync | error in ms | $1 - \text{sync\_error} / 50$ |
 | Dynamics shape | mean shape as % | $\text{shape}$ |
-| Note connection | $\overline{\text{articulation\_abs}}$ across hands, shown as % of a beat | $1 - \overline{\text{abs}} / 0.5$ |
-| Connection consistency | $\overline{\text{articulation\_var}}$ across hands, shown as ± % of a beat | $1 - \overline{\text{var}} / 0.3$ |
+| Note connection | $\overline{\text{articulation\_abs}}$ across hands, shown as % of a note | $1 - \overline{\text{abs}} / 0.5$ |
+| Connection consistency | $\overline{\text{articulation\_var}}$ across hands, shown as ± % of a note | $1 - \overline{\text{var}} / 0.3$ |
 | Hand balance | which hand is softer, and by how many velocity units | $1 - \lvert\text{balance}\rvert / 30$ |
 
-Fills are clamped to $[0,1]$ and coloured green above 70%, amber above 40%, red below.
+Fractions are clamped to $[0,1]$ and marked olive above 70%, amber above 40%, red below.
+A metric that was not measured gets no point and the outline breaks around it; drawing it
+at the centre would report a fault nobody measured. The enclosed *area* means nothing: it
+depends on the order of the spokes.
 These divisors are display conveniences chosen for legibility, **not** empirical anchors.
 
 ### Layer 2b — per-hand timing drill-down
@@ -1156,8 +1205,9 @@ A line chart of velocity against note index, both hands on the same axes, with *
 dashed ideal triangle across them. This is the most legible single view of the dynamics
 goal — the player sees their crescendo and the intended crescendo in the same picture.
 
-The canvas sizes itself to its container (scaled by `devicePixelRatio` so lines stay
-crisp); a fixed pixel width overflowed the card on narrower screens.
+Drawn as SVG at its card's width, and redrawn on resize. It must be rendered while the
+report is visible, because a hidden card has no width to measure. Right hand is olive and
+left is plum: olive with a red or terracotta fails for red-green colour blindness.
 
 > **Why one ideal line and not one per hand.** The metric rescales the ideal ramp to each
 > hand's own min and max, so drawing both produced two dashed lines at slightly different
@@ -1176,10 +1226,55 @@ crisp); a fixed pixel width overflowed the card on narrower screens.
 
 ## 9. Findings engine
 
-Below the visuals, at most **three** plain-English findings, prioritised.
+"What to work on" opens the report with at most **three** items. Three is a deliberate
+ceiling: a player told eight things about their scale will act on none of them.
 
-Three is a deliberate ceiling. A player who is told eight things about their scale will
-act on none of them.
+There are two engines. The report leads with **habits** (`src/patterns.js`), found across
+runs. **This run only** (`src/findings.js`) sits behind a toggle, because one run cannot
+tell a habit from a bad day. It is opened by default only while there are fewer than three
+runs.
+
+### Habits across runs
+
+Every stored run is recomputed from its raw events, so history saved by older versions
+counts. Runs with fewer than half the expected notes are ignored.
+
+| Rule | Value | Why |
+|---|---|---|
+| Window | last 10 runs | Using all history would keep reporting habits the player has already fixed |
+| Whole-run habit | in at least 3 runs and 60% of those measured | Repetition is what separates a habit from noise |
+| Single-note habit | at least 5 runs, 70% of them, and a mean at least 4 standard errors from zero | Over a hundred positions are scanned, so something always looks consistent by luck |
+| Ranking | share of runs × median size ÷ threshold, size capped at 4 | Puts different units on one footing. A heuristic, not calibrated |
+| One per family | the strongest of, say, all sync faults | One underlying fault can't take all three places |
+
+Thresholds are those in the single-run table below. Four had no single-run equivalent:
+note accuracy (any slip, 1.5%), hands apart without a consistent leader (15 ms, the edge of
+"On track"), loudness steps going the wrong way (a third of them), and overlapping notes
+judged per hand. Runs with mismatched hands count towards note accuracy only, because their
+other figures are unreliable (§6); the report says how many. Pedalled runs are left out of
+the note-connection habits.
+
+**Single notes.** For loudness, timing and hand sync, each note's residual is compared with
+the median of the two notes on either side:
+
+$$c_i = \mathrm{res}_i - \operatorname{median}(\mathrm{res}_{i-2}, \mathrm{res}_{i-1}, \mathrm{res}_{i+1}, \mathrm{res}_{i+2})$$
+
+Thresholds on the mean of $c_i$ are 8 velocity units, 8% of a note, and 10 ms. Comparing
+with neighbours, rather than with the whole run, is what stops a bulging crescendo from
+reading as a row of heavy notes (§7.5). Only runs of the same scale and length are pooled.
+
+The first two and last two notes are never judged, since they have neighbours on one side
+only, nor is the top note for loudness, where the target shape turns. The standard error
+uses the larger of that note's own spread and the typical spread across notes, because five
+runs are too few to estimate one note's spread.
+
+These gates were set by simulation. Across 1,500 synthetic histories per case with no note
+habit (steady, average and very uneven players, and a bulging crescendo), a false note habit
+appeared in under 1%. The first version, without the last two rules, gave up to 52%. A real
+habit of 12 velocity units on one note was found in 75% of histories at five runs and 91% at
+ten. Synthetic noise is not real playing, so this still needs checking on real histories.
+
+### This run only
 
 Each candidate finding carries a severity, and the three highest survive:
 
@@ -1292,7 +1387,13 @@ src/
   stats.js          mean, population stdev, least-squares fit
   run.js            Orchestrates one run: raw events + config → full metrics object
   findings.js       Metrics → ranked plain-English findings
-  ui.js             Report rendering: bars, per-note strip, velocity chart, sparkline
+  metric-info.js    Value, display fraction and plain-English text per headline metric
+  patterns.js       Stored runs → habits that repeat across them
+  ui.js             Report rendering: numbers, per-note strip, findings, habits
+  charts.js         Spider chart, velocity chart and progress charts (SVG)
+  guide.js          The "How do I read this?" walkthrough
+  tooltip.js        Shared tooltip
+  metronome.js      Web Audio click, scheduled on the audio clock
   storage.js        localStorage history, JSON export, uuid
   style.css         Styling — large type, high contrast, generous targets
 ```
@@ -1304,8 +1405,11 @@ src/
 | `metrics.js` | `stats` | Pure; every function is independently testable |
 | `run.js` | `scale`, `metrics`, `storage` | Pure apart from `uuid`/`Date.now` |
 | `findings.js` | — | Pure; takes a run, returns strings |
+| `patterns.js` | `run`, `stats` | Pure; takes stored runs, returns habits |
 | `midi.js` | — | The only module touching Web MIDI |
-| `ui.js` | `run` (for `pitchName`) | The only module touching the DOM besides `main` |
+| `metric-info.js` | — | Pure; takes a run, returns text and numbers |
+| `ui.js`, `charts.js`, `guide.js`, `tooltip.js` | `metric-info`, `run`, `metrics` | The only modules touching the DOM besides `main` |
+| `metronome.js` | — | The only module touching Web Audio; the beat timing itself is a pure function |
 | `main.js` | everything | Wiring only |
 
 The metric layer is deliberately free of both DOM and MIDI dependencies, which is what
@@ -1321,7 +1425,7 @@ made it testable by feeding synthetic events straight into `analyzeRun`.
 | MIDI permission denied | Plain-language error, retry available |
 | No devices connected | Device picker says so; Start stays disabled |
 | Device connected/removed mid-session | `onstatechange` repopulates the picker |
-| Tempo not set | Start button disabled — $T$ is required by three subsystems |
+| Tempo not set, or outside 20–240 BPM | Start button disabled, with the reason shown — $T$ is required by three subsystems |
 | Stop pressed with zero notes | Returns to config; no empty run is stored |
 | Fewer than 2 notes in a hand | Dynamics and legato for that hand → `null` |
 | Hand streams differ in length | Run flagged; timing and sync → `null`; correctness, dynamics, legato and balance still computed per hand |
@@ -1353,24 +1457,25 @@ metric is `null` and every unreliable run carries a visible flag.
 | Note correctness — greedy aligner with lookahead | ✅ |
 | Dynamics — shape, range, reversals, lumpiness, per hand | ✅ |
 | Hand synchronisation — bias and error | ✅ |
-| Per-note velocity and timing residuals (strip + raw material for §14) | ✅ |
+| Per-note velocity and timing residuals (strip + habit detector) | ✅ |
 | Legato — signed mean, unsigned mean and variance, per hand, all three surfaced | ✅ |
 | Hand balance | ✅ |
-| Sub-metric bars | ✅ |
+| Spider chart and numbers list | ✅ |
+| Guided walkthrough and tooltips | ✅ |
+| Metronome | ✅ |
 | Per-note strip with hover detail | ✅ |
 | Velocity chart with ideal triangle overlay | ✅ |
 | Ranked plain-English findings | ✅ |
-| `localStorage` history, jitter sparkline, JSON export | ✅ |
+| Habits across runs, including single notes | ✅ |
+| `localStorage` history, progress charts, JSON export | ✅ |
 
 ### Known gaps in what is built
 
 | Gap | Detail |
 |---|---|
-| **Metronome is inert** | The checkbox exists and its value is captured into the run config and persisted, but no audible click is generated — there is no Web Audio code in the project. Either implement it or remove the control; a switch that does nothing is worse than no switch. |
+| One missed note disrupts the report | See the known limitation in [§6](#6-hand-separation). Disclosed to the player, not corrected. |
 | Strip does not wrap | Beyond ~4 octaves the strip scrolls horizontally rather than wrapping to a second line. |
 | No per-note legato visual | Articulation is reported as three numbers per hand, not as a strip row. A deliberate v1 call — the strip already carries four rows and two more earned their space less than they cost in clutter. The per-note gaps are computed, so adding a row later is a few lines. |
-| No per-note fault detection yet | Residuals are computed and shown on the strip, but nothing aggregates them across runs to say "this position is consistently off". That is the §14 consistency detector, and it is what replaced the removed thumb-crossing metric. |
-| Sparkline shows jitter only | Any stored metric could be trended; jitter was chosen as the single most diagnostic. |
 | Not tested on hardware | See [§16](#16-testing). |
 
 ### Deliberately not built
@@ -1448,7 +1553,10 @@ before those scales ship. Likewise, the model assumes one fixed cycle per hand p
 scale; it does not express fingerings that change between the first and later octaves
 beyond the `first`/`last` overrides.
 
-### v2.4 — The consistency detector
+### v2.4 — The consistency detector (built)
+
+> **Built, as described in [§9](#9-findings-engine).** The original design is kept below for its
+> reasoning. One change: notes are compared with their neighbours, not with the whole run.
 
 **The replacement for the removed thumb-crossing metric (§7.5), and the single most
 important planned feature.**
@@ -1497,9 +1605,7 @@ replayed, and the feature works the first time it ships for anyone with existing
 
 ### Smaller items
 
-- Implement or remove the metronome.
 - Wrap the strip beyond 4 octaves.
-- Let the player choose which metric the sparkline trends.
 - Clear-history control in the UI (`clearHistory` exists but is unused).
 
 ---
@@ -1532,7 +1638,7 @@ player this app is for, and also the one most likely to defeat the clustering. N
 real runs from a struggling player.
 
 **5. Are the colour thresholds meaningful?** The strip's green/amber/red cuts (5%/15% of
-a beat, 8/20 velocity units, 10/25 ms) are informed guesses. They should be re-derived
+a note, 8/20 velocity units, 10/25 ms) are informed guesses. They should be re-derived
 from the same empirical distributions that will anchor the composite score.
 
 **6. Is velocity a good enough loudness proxy in practice?** The reasoning in
@@ -1552,7 +1658,7 @@ about people, and it has not been tested on anyone.
 runner installed (there is no Node, Deno, Bun or working Python on the machine this was
 built on), so it runs the same way the app does: open `test/index.html` in a browser.
 `test/assert.js` is a ~30-line harness (`test`, `assert`, `assertEqual`, `assertClose`);
-`test/tests.js` holds the cases. 33 cases as of this writing, all passing — the runner
+`test/tests.js` holds the cases. 48 cases as of this writing, all passing — the runner
 prints the live count, which is the number to trust:
 
 | Area | What's covered |
@@ -1577,6 +1683,16 @@ hand climbs to MIDI 72 while the right hand starts at 60 — their ranges overla
 full octave — and accuracy comes back at 100%. If someone simplifies
 `splitHandsByOnset` back to the literal §3 fixed-threshold algorithm, this test drops to
 ~0.72 and fails loudly, specifically to catch that regression before it ships silently.
+
+### Simulated piano
+
+`test/demo.html` runs the real app with a simulated piano plugged in, for trying the whole
+flow without hardware. It is a separate page; the real app never shows any of it. A banner
+says it is a demo, and the set-up screen asks who should play (typical, careful, beginner,
+or one missed note) and whether to start with nine earlier runs, so habits have something
+to work from. The player starts by itself after Start run. Only the browser's MIDI entry
+point and `localStorage` are replaced, so demo runs never reach the real history.
+`screenshots/` was captured from it.
 
 ### What has not been verified
 

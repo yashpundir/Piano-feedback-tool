@@ -1287,3 +1287,50 @@ it is extended to, not just dynamics.
 The rule that matters, if anyone is tempted to reinstate something like this: **detect
 first, explain second.** Fingering may decorate a finding that the data produced on its
 own. The moment it decides what gets measured, every objection above comes back.
+
+---
+
+## Batch 9 — 2026-12-26
+
+### Fixed
+
+- **Note counter.** A new run opened showing the previous run's count. Only the text was
+  stale; the recording itself always started empty.
+- **Keys held at Stop** were discarded. They are now kept, closed at the stop time.
+- **"% of a beat"** was really % of a *note*: $T$ is the note interval (§7.1). At eighth
+  notes the old label doubled every figure. The numbers are unchanged, only the unit.
+- **Note strip** cut off its last note, and the loudness chart did not fill its card.
+
+### Added
+
+Metronome, spider chart, "How do I read this?" walkthrough, redesigned interface, and a
+simulated piano (`test/demo.html`).
+
+### Didn't onset clustering already fix hand mismatches?
+
+It fixed the main case: whenever both hands play on a beat, they are separated correctly,
+however far their ranges overlap. What remains is a beat where only one hand sounded. That
+note has no partner to compare with, so it still falls back to the fixed threshold. §6 has
+the worked example.
+
+---
+
+## Batch 10 — 2026-12-26
+
+### If the edge of the spider chart is ideal, why did we need lots of data?
+
+The edge needs none: it is set by the exercise (0 ms apart, every note right). Data is needed
+for everything short of the edge, namely how far from perfect is still *good*. Until then the
+distance from the centre and the On track / Getting there / Needs work labels are guesses.
+One visible symptom: hands 13 ms apart reads "On track" while an 11 ms left-hand lead can
+still top the habits list, because those two cut-offs were chosen separately. See §8.
+
+### Should "What to work on" use the whole history?
+
+Yes to history, but the last 10 runs rather than all of it, or a habit fixed months ago would
+stay on the list. Built as the habit detector, §9.
+
+### Does that make "Your progress" redundant?
+
+No. One says what to fix, the other whether it is working. But showing only timing evenness
+was arbitrary, so it now charts every headline metric.
