@@ -20,6 +20,7 @@ import { buildSteps } from "../src/guide.js";
 import { showTip, hideTip } from "../src/tooltip.js";
 import { dueBeats } from "../src/metronome.js";
 import { Recorder } from "../src/midi.js";
+import { Piano, sampleFor, gainFor } from "../src/piano.js";
 
 // ---------------------------------------------------------------------------
 // Scale generation (§3 / DOCUMENTATION.md §3)
@@ -779,4 +780,71 @@ test("progress: ordinary ups and downs are not called progress", () => {
   assertEqual(trend([0.4, 0.42, 0.38, 0.4, 0.41, 0.39, 0.9]).key, "flat", "one good run is not progress");
   assertEqual(trend([0.4, 0.42, 0.38, 0.4, 0.8, 0.82, 0.8]).key, "up");
   assertEqual(trend([0.8, 0.82, 0.8, 0.4, 0.42, 0.38]).key, "down");
+});
+
+// ---------------------------------------------------------------------------
+// Piano sound
+// ---------------------------------------------------------------------------
+
+test("piano: picks the nearest sample and retunes it to the note played", () => {
+  assertDeepEqual(sampleFor(60, 40), { name: "60-soft", rate: 1 });
+  assertEqual(sampleFor(61, 60).name, "60-medium");
+  assertClose(sampleFor(61, 60).rate, 1.059463, 1e-6);
+  assertClose(sampleFor(62, 127).rate, 0.943874, 1e-6); // from 63, a semitone down
+  for (const pitch of [0, 21, 108, 127]) assert(sampleFor(pitch, 1).name, "every key has a sample");
+});
+
+test("piano: keys, pedal and switching off each stop the right notes", async () => {
+  const piano = new Piano();
+  const down = (pitch) => piano.handle({ type: "on", pitch, velocity: 80 });
+  const up = (pitch) => piano.handle({ type: "off", pitch });
+  const pedal = (value) => piano.handle({ type: "pedal", value });
+  const sounding = () => [...piano._voices].map((v) => v.pitch).sort((a, b) => a - b);
+
+  down(60); // before it is switched on: silently ignored, never an error
+  await piano.enable();
+  down(60); down(64); up(60);
+  assertDeepEqual(sounding(), [64]);
+  pedal(127); up(64); down(67);
+  assertDeepEqual(sounding(), [64, 67], "the pedal holds a released note");
+  pedal(0);
+  assertDeepEqual(sounding(), [67], "but the key still down keeps ringing");
+  down(67);
+  assertDeepEqual(sounding(), [67], "striking a key again doesn't pile up");
+  piano.disable();
+  assertDeepEqual(sounding(), []);
+  down(60);
+  assertDeepEqual(sounding(), []);
+});
+
+test("piano: harder always sounds louder, starts at once, and big chords don't distort", async () => {
+  const live = new Piano();
+  await live.enable();
+  live.disable();
+  const render = async (notes) => {
+    const ctx = new OfflineAudioContext(2, 24000, 48000);
+    const piano = new Piano();
+    Object.assign(piano, { ctx, on: true, _buffers: live._buffers, _out: ctx.createGain() });
+    piano._out.connect(ctx.destination);
+    piano.setVolume(1);
+    notes.forEach(([pitch, velocity]) => piano.handle({ type: "on", pitch, velocity }));
+    const audio = await ctx.startRendering();
+    return [audio.getChannelData(0), audio.getChannelData(1)];
+  };
+  const power = ([l, r]) => l.slice(0, 7200).reduce((s, x, i) => s + x * x + r[i] * r[i], 0);
+  for (const pitch of [48, 61, 84]) {
+    let last = 0;
+    for (const velocity of [10, 30, 45, 50, 51, 65, 80, 81, 100, 127]) {
+      const now = power(await render([[pitch, velocity]]));
+      // 50 to 51 and 80 to 81 change recording, whose tone differs a little.
+      assert(now > last * 0.9, `velocity ${velocity} on ${pitch} is quieter than the one below it`);
+      last = now;
+    }
+    const [l] = await render([[pitch, 90]]);
+    const peak = l.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    assert(l.findIndex((x) => Math.abs(x) > peak * 0.05) < 48 * 4, "a note should be heard within 4 ms");
+  }
+  const chord = await render([48, 52, 55, 60, 64, 67, 72, 76].map((p) => [p, 100]));
+  const loudest = Math.max(...chord.map((c) => c.reduce((m, x) => Math.max(m, Math.abs(x)), 0)));
+  assert(loudest < 1, `eight loud notes peak at ${loudest.toFixed(2)}`);
 });

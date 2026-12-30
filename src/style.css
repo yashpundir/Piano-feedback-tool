@@ -156,6 +156,15 @@ select, input[type="number"] {
 .toggle input:focus-visible + .track { outline: 3px solid var(--olive-500); outline-offset: 2px; }
 .toggle-text strong, .toggle-text small { display: block; }
 #config-error { margin: 0.75rem 0 0; }
+.sound { margin: 1.4rem 0; border-radius: 12px; background: var(--page); }
+.sound .toggle { margin: 0; }
+#sound-options { margin: 0 1rem; padding: 1rem 0; border-top: 1px solid var(--border); }
+#sound-options p { margin: 0 0 0.75rem; }
+#sound-options .credit { margin: 0; font-size: 0.82rem; }
+#sound-options .credit a { color: var(--olive-700); }
+#sound-status { font-weight: 600; }
+.volume { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.75rem; }
+.volume input { flex: 1; max-width: 260px; padding: 0; accent-color: var(--olive-500); }
 
 /* ---- Connect ---- */
 

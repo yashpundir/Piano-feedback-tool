@@ -93,6 +93,24 @@
             </span>
           </label>
 
+          <div class="sound">
+            <label class="toggle">
+              <input id="sound-checkbox" type="checkbox" role="switch" aria-controls="sound-options" />
+              <span class="track" aria-hidden="true"></span>
+              <span class="toggle-text">
+                <strong>Piano sound</strong>
+                <small>Hear your playing through this device. Leave it off if your keyboard already makes sound.</small>
+              </span>
+            </label>
+            <div id="sound-options" hidden>
+              <p id="sound-status" aria-live="polite"></p>
+              <label class="volume">Volume <input id="volume-input" type="range" min="0" max="100" value="70" /></label>
+              <p class="hint">Use wired headphones or speakers. Bluetooth makes notes sound late.</p>
+              <p class="hint credit">Piano recordings: <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, edited.</p>
+            </div>
+          </div>
+          <p id="sound-error" class="error" role="alert" hidden></p>
+
           <button id="start-btn" class="primary large" disabled>Start run</button>
           <p id="config-error" class="hint" aria-live="polite" hidden></p>
         </div>

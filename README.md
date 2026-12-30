@@ -58,7 +58,8 @@ metric set — timing (tempo offset, drift, jitter, per hand and combined), note
 by edit-distance alignment, dynamics (score, range, reversals, lumpiness), hand
 synchronisation, per-note velocity and timing residuals, legato, hand balance and
 sustain-pedal detection. An optional metronome
-clicks at the target tempo. The report gives a spider chart, a per-note strip, a velocity chart against
+clicks at the target tempo. An optional piano sound
+plays your notes through the computer, for keyboards without speakers. The report gives a spider chart, a per-note strip, a velocity chart against
 the ideal shape, up to three habits found across recent runs, progress charts, and a guided walkthrough for
 beginners, and `localStorage` history with JSON export.
 
@@ -92,3 +93,9 @@ Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new s
 most self-contained starting point and needs no code changes, only two data entries.
 
 Please run the test suite (`test/index.html`, look for `ALL PASS`) before opening a PR.
+
+## Credits
+
+Piano recordings: [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3)
+by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), edited. Details in
+[samples/README.md](samples/README.md).

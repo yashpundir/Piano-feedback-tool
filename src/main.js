@@ -14,6 +14,7 @@ import {
 } from "./ui.js";
 import { generateFindings } from "./findings.js";
 import { Metronome } from "./metronome.js";
+import { Piano } from "./piano.js";
 import { renderRadar, renderVelocityChart, renderProgress } from "./charts.js";
 import { analyzeHistory, findPatterns, MIN_RUNS } from "./patterns.js";
 import { openGuide, closeGuide } from "./guide.js";
@@ -39,7 +40,9 @@ let midiAccess = null;
 let inputs = [];
 let recorder = null;
 let lastRun = null;
+let noteCount = 0;
 const metronome = new Metronome();
+const piano = new Piano();
 
 function currentConfig() {
   return {
@@ -76,9 +79,11 @@ async function connectMidi() {
     midiAccess = await requestAccess();
     inputs = listInputs(midiAccess);
     renderDeviceOptions(document.getElementById("device-select"), inputs);
+    listen();
     midiAccess.onstatechange = () => {
       inputs = listInputs(midiAccess);
       renderDeviceOptions(document.getElementById("device-select"), inputs);
+      listen();
       validateConfig();
     };
     showScreen("config");
@@ -89,29 +94,64 @@ async function connectMidi() {
   }
 }
 
-function startRun() {
-  const config = currentConfig();
-  const deviceIndex = Number(document.getElementById("device-select").value);
-  const input = inputs[deviceIndex];
-  if (!input) return;
+// Listens to the chosen piano from the moment it is chosen, not just during a run, so it
+// can be heard while warming up. A run in progress keeps the piano it started with.
+function listen() {
+  if (recorder?.recording) return;
+  const input = inputs[Number(document.getElementById("device-select").value)];
+  if (recorder && recorder.input === input) {
+    input.open?.().catch(() => {}); // in case it was unplugged and put back
+    return;
+  }
+  if (recorder) recorder.input.onmidimessage = null;
+  piano.silence();
+  recorder = input ? new Recorder(input) : null;
+  if (!recorder) return;
 
-  recorder = new Recorder(input);
   const rawLog = document.getElementById("raw-log");
-  const liveCount = document.getElementById("live-count");
-  rawLog.innerHTML = "";
-  let count = 0;
-  liveCount.textContent = "0 notes";
-
   recorder.onRaw = (raw) => {
+    piano.handle(raw);
+    if (!recorder.recording) return;
     if (raw.type === "on") appendRawLogLine(rawLog, `note on  ${pitchName(raw.pitch)} vel ${raw.velocity}`);
     else if (raw.type === "off") appendRawLogLine(rawLog, `note off ${pitchName(raw.pitch)}`);
     else if (raw.type === "pedal") appendRawLogLine(rawLog, `pedal ${raw.value}`);
   };
   recorder.onEvent = () => {
-    count++;
-    liveCount.textContent = `${count} note${count === 1 ? "" : "s"}`;
+    noteCount++;
+    document.getElementById("live-count").textContent = `${noteCount} note${noteCount === 1 ? "" : "s"}`;
   };
+}
 
+async function toggleSound() {
+  const checkbox = document.getElementById("sound-checkbox");
+  const status = document.getElementById("sound-status");
+  const error = document.getElementById("sound-error");
+  document.getElementById("sound-options").hidden = !checkbox.checked;
+  error.hidden = true;
+  if (!checkbox.checked) {
+    piano.disable();
+    return;
+  }
+  status.textContent = "Loading the piano…";
+  try {
+    await piano.enable();
+    status.textContent = "Ready. Play a few notes to set the volume.";
+  } catch {
+    checkbox.checked = false;
+    document.getElementById("sound-options").hidden = true;
+    error.textContent = "Couldn't load the piano sound. Check your connection and switch it on again.";
+    error.hidden = false;
+  }
+}
+
+function startRun() {
+  const config = currentConfig();
+  listen();
+  if (!recorder) return;
+
+  document.getElementById("raw-log").innerHTML = "";
+  document.getElementById("live-count").textContent = "0 notes";
+  noteCount = 0;
   recorder.start();
   document.getElementById("expected-count").textContent = `of ${generateSequence(config).N * 2} in the full scale`;
   const beats = document.getElementById("beats");
@@ -124,7 +164,7 @@ function startRun() {
 }
 
 function stopRun() {
-  if (!recorder) return;
+  if (!recorder?.recording) return;
   metronome.stop();
   const { events, pedalDetected } = recorder.stop();
   const config = currentConfig();
@@ -185,13 +225,19 @@ function init() {
   showScreen("onboarding");
 
   document.getElementById("connect-btn").addEventListener("click", connectMidi);
-  document.getElementById("device-select").addEventListener("change", validateConfig);
+  document.getElementById("device-select").addEventListener("change", () => {
+    listen();
+    validateConfig();
+  });
+  document.getElementById("sound-checkbox").addEventListener("change", toggleSound);
+  document.getElementById("volume-input").addEventListener("input", (e) => piano.setVolume(e.target.value / 100));
   document.getElementById("bpm-input").addEventListener("input", validateConfig);
   document.getElementById("start-btn").addEventListener("click", startRun);
   document.getElementById("stop-btn").addEventListener("click", stopRun);
   document.getElementById("export-btn").addEventListener("click", exportHistory);
   document.getElementById("new-run-btn").addEventListener("click", () => {
     closeGuide();
+    listen();
     showScreen("config");
   });
   document.getElementById("guide-btn").addEventListener("click", () => openGuide(lastRun));

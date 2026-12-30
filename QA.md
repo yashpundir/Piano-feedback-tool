@@ -1364,3 +1364,9 @@ of habits and progress for these, and count for everything else. The run's own r
 unchanged. Connection itself still counts: the effect there is about
 1 point for a typical shaky pulse. §8 has the reasoning per metric. Before batch 9 the metronome box could be ticked
 but made no sound, so a few older runs may be left out needlessly.
+
+### Can the app make piano sounds, for keyboards without speakers?
+
+Yes, as an option, off by default. It uses recordings rather than a synthesised tone, because
+dynamics are the point and soft and loud notes should sound different. It has not yet been tried
+with a real keyboard: how it feels to play depends on the computer's audio delay. See §7.9.

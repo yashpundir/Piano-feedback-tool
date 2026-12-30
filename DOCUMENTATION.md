@@ -121,6 +121,7 @@ missing, shows a plain-language message naming Chrome rather than failing silent
 | Target tempo | *user must set* | Required — no default is honest, and $T$ depends on it |
 | Notes per beat | 2 (eighths) | 1, 2 or 4 |
 | Metronome | off | Optional. One click per beat at the target tempo, every fourth accented |
+| Piano sound | off | Optional. Plays the notes through the computer, for keyboards without speakers (§7.9) |
 | Hand interval $\Delta$ | 12 semitones | Configurable |
 | Sustain pedal | not allowed | Detected and flagged |
 
@@ -1117,6 +1118,24 @@ The run is flagged prominently:
 **The run is not silently discarded.** The player still gets their report; they are told
 which parts of it not to trust.
 
+### 7.9 Piano sound (not a metric)
+
+Off by default, since most keyboards make their own sound. When on, notes play from the
+moment a piano is chosen, so the player can warm up and set the volume before a run.
+
+- **It cannot change a score.** Scoring uses the timestamps on the MIDI messages. Hearing
+  notes late can still make someone *play* differently, so the screen advises against Bluetooth.
+- **Loudness** is $(v/127)^{1/0.6}$. Heard loudness grows roughly as amplitude$^{0.6}$, so equal
+  steps in velocity sound equal, matching the linear target in §7.3.
+- **Three recordings per note** (soft to 50, medium to 80, then loud), matched in loudness
+  so that only the tone changes from one to the next.
+- **Every recording is cut at its first sound.** The originals began with 5 to 15 ms of silence,
+  varying by note, which would have made even playing sound uneven.
+- **Size:** 69 files, 3.9 MB, downloaded only when switched on. Decoded, they take roughly
+  130 MB of memory.
+
+Source, licence and changes are in `samples/README.md`; `tools/make-samples.py` rebuilds them.
+
 ---
 
 ## 8. Report UI
@@ -1428,6 +1447,7 @@ src/
   guide.js          The "How do I read this?" walkthrough
   tooltip.js        Shared tooltip
   metronome.js      Web Audio click, scheduled on the audio clock
+  piano.js          Optional piano sound, from samples/piano/
   storage.js        localStorage history, JSON export, uuid
   style.css         Styling — large type, high contrast, generous targets
 ```
@@ -1443,7 +1463,8 @@ src/
 | `midi.js` | — | The only module touching Web MIDI |
 | `metric-info.js` | — | Pure; takes a run, returns text and numbers |
 | `ui.js`, `charts.js`, `guide.js`, `tooltip.js` | `metric-info`, `run`, `metrics` | The only modules touching the DOM besides `main` |
-| `metronome.js` | — | The only module touching Web Audio; the beat timing itself is a pure function |
+| `metronome.js` | — | Web Audio; the beat timing itself is a pure function |
+| `piano.js` | — | Web Audio; choice of sample and loudness are pure functions |
 | `main.js` | everything | Wiring only |
 
 The metric layer is deliberately free of both DOM and MIDI dependencies, which is what
@@ -1497,6 +1518,7 @@ metric is `null` and every unreliable run carries a visible flag.
 | Spider chart and numbers list | ✅ |
 | Guided walkthrough and tooltips | ✅ |
 | Metronome | ✅ |
+| Piano sound | ✅ |
 | Per-note strip with hover detail | ✅ |
 | Velocity chart with ideal triangle overlay | ✅ |
 | Ranked plain-English findings | ✅ |
