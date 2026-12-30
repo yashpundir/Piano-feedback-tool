@@ -1,5 +1,5 @@
 // Scale definitions, expected note sequences, fingering and thumb-crossing derivation.
-// v1 ships C major only; adding a scale means adding one entry to SCALES and FINGERINGS.
+// C major only, so far; adding a scale means adding one entry to SCALES and FINGERINGS.
 
 export const SCALES = {
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -10,7 +10,7 @@ export const ROOT_PITCH = {
 };
 
 // ---------------------------------------------------------------------------
-// DORMANT as of v1 — read this before using any of it.
+// DORMANT — read this before using any of it.
 //
 // FINGERINGS, generateFingering and deriveCrossings are NOT used by any metric.
 // They were removed from the analysis path deliberately, not by accident.

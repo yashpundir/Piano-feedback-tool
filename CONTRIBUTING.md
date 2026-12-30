@@ -35,7 +35,7 @@ the top.
 the code, the next person (possibly you, in six months) trusts the wrong thing.
 
 Concretely: if you touch `src/metrics.js`, `src/scale.js`, or the thresholds in
-`src/ui.js`/`src/findings.js`, check whether the corresponding section of
+`src/ui.js`, `src/findings.js`, `src/patterns.js`, `src/metric-info.js` or `src/charts.js`, check whether the corresponding section of
 `DOCUMENTATION.md` (§7 for metrics, §8/§9 for thresholds) still describes what the code
 does.
 
@@ -51,7 +51,8 @@ so it can be tested this way without a browser doing anything except running JS.
 ## Adding a scale
 
 The data structures are already general — see `DOCUMENTATION.md` §3 (storage model) and
-§14 ("v2.3 — More scales"). Adding a scale is data only, with no code changes.
+§14 ("v3.3 — More scales"). The scale itself is data only. Letting players choose it still needs a control on
+the set-up screen: `currentConfig` in `src/main.js` always sends C major.
 
 **Only the first of the two entries below is required.** Fingering no longer feeds any
 metric (see `DOCUMENTATION.md` §7.5 for why that changed), so a scale works with just its
@@ -100,7 +101,7 @@ Worked examples for scales that break the pattern differently, including B flat 
 three different values), are in `QA.md` batch 2.
 
 Everything else — sequence folding, fingering expansion, crossing derivation, every
-metric — is derived. Nothing else in the codebase needs to change.
+metric — is derived.
 
 Two limits of the model to know before you pick a scale, both recorded in
 `DOCUMENTATION.md` §14: the descent is assumed to reuse the ascending fingering

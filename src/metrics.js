@@ -82,7 +82,7 @@ export function computeTiming(tau, T) {
 }
 
 // ---- 4.2 Note correctness ----
-// v1 greedy left-to-right aligner with one-step lookahead (§4.2).
+// Greedy left-to-right aligner with one-step lookahead (§4.2).
 export function alignGreedy(expected, played) {
   let ei = 0;
   let pi = 0;

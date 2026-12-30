@@ -6,6 +6,10 @@ exercise, and returns a per-note diagnostic report.
 This document covers the objective, the complete metric mathematics, what is built,
 what is deliberately not built yet, and every threshold and heuristic the code uses.
 
+**Versions.** The app as described here is **v2**. **v3** labels features that are planned but
+not built (§14). `QA.md` is a dated log, so entries before 2026-12-31 call those same
+features v2.
+
 ---
 
 ## Table of contents
@@ -70,7 +74,7 @@ location information, and location is what changes practice behaviour. "Your jit
 0.09" tells a player nothing actionable; "your crescendo dipped at notes 4 and 9" sends
 them to a specific bar.
 
-### Non-goals for v1
+### Non-goals so far
 
 - **No composite 0–100 score.** Collapsing metrics in different units onto one scale
   requires anchor points, and nothing in the mathematics supplies them — they are a
@@ -88,7 +92,7 @@ them to a specific bar.
 |---|---|---|
 | Runtime | Browser, Web MIDI API | Zero install |
 | Distribution | Static site over HTTPS | Web MIDI requires a secure context |
-| Backend | None | Not needed for v1 |
+| Backend | None | Not needed so far |
 | Accounts | None | Sign-up is the drop-off point |
 | Persistence | `localStorage`, JSON, manual export | No server to store anything on |
 | Browsers | Chrome / Edge / Opera; Firefox with the site-permission add-on | Safari has never shipped Web MIDI |
@@ -116,7 +120,7 @@ missing, shows a plain-language message naming Chrome rather than failing silent
 
 | Setting | Default | Notes |
 |---|---|---|
-| Scale root + mode | C major | v1 ships C major only |
+| Scale root + mode | C major | C major only, so far |
 | Octaves $n$ | 2 | 1, 2, 3, 4 |
 | Target tempo | *user must set* | Required — no default is honest, and $T$ depends on it |
 | Notes per beat | 2 (eighths) | 1, 2 or 4 |
@@ -173,7 +177,7 @@ moment. So one run produces $N$ onsets per hand, $2N$ MIDI note events in total.
 
 ### Fingering and thumb crossings
 
-> **Dormant as of v1.** Nothing in the analysis path uses any of this. The thumb-crossing
+> **Dormant.** Nothing in the analysis path uses any of this. The thumb-crossing
 > metric it fed was removed — see §7.5 for why — and the tables are kept only to annotate
 > findings produced by the habit detector (§9). The derivation below is documented
 > because the data is still correct and will be reused, not because it is live.
@@ -318,6 +322,9 @@ $$\{\, \text{pitch},\ \text{velocity},\ \text{onset},\ \text{offset} \,\}$$
 Onset and offset are `msg.timeStamp` in milliseconds (floating point). Velocity is the
 MIDI note-on velocity, an integer in $[0, 127]$.
 
+The app listens from the moment a piano is chosen, so the optional piano sound works during
+warm-up. Notes are stored only between Start and Stop.
+
 Open notes are tracked in a `Map` keyed by pitch. A note-off with no matching note-on
 is ignored (this happens when a run starts mid-key-press). A second note-on for a pitch
 already sounding overwrites the first — acceptable for scale practice, where genuine
@@ -379,7 +386,8 @@ right onset within a small time window of each other.
    $$w = \operatorname{clamp}\!\left(\frac{T}{2},\ 40\ \text{ms},\ 200\ \text{ms}\right)$$
 
    Half a note interval is wide enough to catch a badly unsynchronised pair and narrow enough
-   that it can never swallow the following note.
+   not to swallow the following note, as long as the player is near the tempo they set. At
+   about double that tempo, neighbouring notes merge and the hands can't be separated.
 4. Within each cluster of exactly two events, the **lower pitch is the left hand** and
    the higher is the right.
 
@@ -561,7 +569,7 @@ and `drift` are precisely the two systematic slices of it.
 
 **Signs are preserved in the report.** Rushing and dragging are different faults with
 different causes, and a player told only "your timing is off by 8%" cannot act on it.
-Absolute values are taken only when folding into a score (v2).
+Absolute values are taken only when folding into a score (v3).
 
 Suggested weighting within the timing sub-score: jitter heaviest, drift moderate,
 offset lightest. A player who held a perfectly steady tempo that happened to be 5% slow
@@ -633,7 +641,7 @@ $$\text{accuracy} = \frac{M}{M + S + I + D}$$
 > possible bug in this class of tool, because it punishes the player hardest exactly
 > when they are closest to right.
 
-**v1: greedy left-to-right matcher with one-step lookahead.** At each position, if the
+**In use now: a greedy left-to-right matcher with one-step lookahead.** At each position, if the
 expected and played pitches agree it is a match; otherwise the aligner looks one step
 ahead to decide which of three things happened:
 
@@ -814,7 +822,7 @@ means every step was exactly the same size; $0.5$ means a typical step differed 
 average step by half the average step.
 
 Keeping it relative is also what stops it **double-counting with `range`**. Size of
-crescendo is already scored by `range`; if lumpiness were absolute, a bigger crescendo
+crescendo is already covered by the range part of the dynamics score; if lumpiness were absolute, a bigger crescendo
 would automatically look lumpier and the two metrics would partly measure the same
 thing. The same separation-of-concerns logic as the timing decomposition in §7.1.
 
@@ -900,7 +908,7 @@ crescendo should have been at that point* means anything.
 >
 > A least-squares fit of the triangle — the same treatment §7.1 gives timing — would
 > remove the bias and make the residuals sum to zero, at the cost of an ideal line no
-> longer passing through the player's actual extremes. Worth revisiting in v2; the
+> longer passing through the player's actual extremes. Worth revisiting in v3; the
 > min/max anchoring is simpler to explain and the bias only affects three of 29 notes.
 
 #### Removed in v1: fingering-derived thumb-crossing bumps
@@ -996,7 +1004,7 @@ early or late — a comfortable 0 to ±0.3, not a vanishing quantity. At 80 BPM 
 | $0.80\,T$ | +75 ms | **+0.20** | clearly choppy |
 
 Which is why the §9 thresholds sit at $+0.3$ (detached) and $-0.2$ (overlapping), and the
-§8 bar divides by 0.5: the working range is about $\pm 0.3$.
+§8 chart divides by 0.5: the working range is about $\pm 0.3$.
 
 Three numbers are computed per hand, and all three are needed — no two of them cover the
 ground:
@@ -1079,10 +1087,8 @@ more or less connected.
 Being a standard deviation, it is outlier-sensitive in the same way as `jitter` (§7.1):
 one note held oddly long will dominate it.
 
-> **Currently not surfaced.** `varL`/`varR` are computed, stored in every run, and
-> documented here, but no part of the report reads them — there is no bar, no strip row
-> and no finding for inconsistent articulation. The one case the mean provably cannot
-> detect is therefore the one case the player is never told about. See §13.
+**Where it appears.** The spread is the "Connection consistency" metric in the report. It also
+drives a single-run finding and a habit (§9), so the one fault the mean cannot see is reported.
 
 #### A caveat on the input data
 
@@ -1148,6 +1154,8 @@ layers below, each answering a different question. Reliability flags sit above e
 Three levels, none of which removes any detail:
 
 - **Tooltips** on every headline metric, spider-chart point, strip cell and chart position.
+  Each line holds one idea; a line break in the text starts a new line, and a blank line
+  starts the notes, shown below a divider (`src/tooltip.js`).
 - **A plain status** beside each number: On track, Getting there or Needs work. These are
   the cuts described under Layer 2, so they are equally uncalibrated.
 - **"How do I read this?"**, top right, which walks through the report in 14 steps,
@@ -1160,16 +1168,16 @@ All wording and values for the headline metrics come from one place,
 
 *Am I improving?*
 
-**The single number is v2 only and not implemented.** See [§14](#14-roadmap). In its place,
+**The single number is planned for v3 and not implemented.** See [§14](#14-roadmap). In its place,
 "Your progress" shows one small chart per headline metric over the last 20 full runs, on
 the spider chart's scale. "Improving" or "Slipping" appears once there are six measured
-runs, and only if the median of the last three (so one odd run can't decide it) differs from the mean of the earlier ones by
-more than both 0.05 and the standard deviation of those earlier runs. This compares the
+runs, and only if the median of the last three (so one odd run can't decide it) differs from the
+mean of the earlier ones by more than both 0.05 and the standard deviation of those earlier runs. This compares the
 player with themselves, so it needs no calibration.
 
 **Metronome runs are left out of timing evenness, tempo and connection consistency**, both
-here and in the matching habits (§9: evenness, tempo, drift, consistency). The click steadies the pulse, so switching it on would
-otherwise read as "Improving". The run's own report still shows all three figures, with
+here and in the matching habits (§9: evenness, tempo, drift, consistency). The click steadies
+the pulse, so switching it on would otherwise read as "Improving". The run's own report still shows all three figures, with
 "metronome on" in the run details line and a note in those three tooltips. Everything else counts:
 
 | Metric | Does a steadier pulse move it? |
@@ -1192,7 +1200,7 @@ whether fixing it is working. It also shows metrics with no fault to report.
 > exercise: every note right, 0 ms between hands, perfectly even spacing. What needs data is
 > everything short of it: how far from perfect is still good playing. The divisors below
 > decide how fast a point moves inwards, and those, with the label cut-offs, are guesses
-> until they are calibrated against real players (§14, v2.1). Spokes are therefore not
+> until they are calibrated against real players (§14, v3.1). Spokes are therefore not
 > comparable with each other: 80% on one is not "as good as" 80% on another.
 
 *What kind of problem do I have?* Timing vs dynamics vs sync vs legato vs balance.
@@ -1239,8 +1247,8 @@ metric family, with the note names labelled above.
 | Row | Cell value | Green | Amber | Red |
 |---|---|---|---|---|
 | Timing | $\lvert r_i \rvert / T$ | $< 0.05$ | $< 0.15$ | $\ge 0.15$ |
-| Dynamics R | $\lvert \mathrm{vres}_i^R \rvert$ | $< 8$ | $< 20$ | $\ge 20$ |
-| Dynamics L | $\lvert \mathrm{vres}_i^L \rvert$ | $< 8$ | $< 20$ | $\ge 20$ |
+| Loudness, right | $\lvert \mathrm{vres}_i^R \rvert$ | $< 8$ | $< 20$ | $\ge 20$ |
+| Loudness, left | $\lvert \mathrm{vres}_i^L \rvert$ | $< 8$ | $< 20$ | $\ge 20$ |
 | Hand sync | $\lvert e_i \rvert$ ms | $< 10$ | $< 25$ | $\ge 25$ |
 
 Hovering a cell reveals that note's raw numbers. Cells with no available value (the
@@ -1301,12 +1309,13 @@ counts. Runs with fewer than half the expected notes are ignored.
 | Ranking | share of runs × median size ÷ threshold, size capped at 4 | Puts different units on one footing. A heuristic, not calibrated |
 | One per family | the strongest of, say, all sync faults | One underlying fault can't take all three places |
 
-Thresholds are those in the single-run table below. Four had no single-run equivalent:
-note accuracy (any slip, 1.5%), hands apart without a consistent leader (15 ms, the edge of
-"On track"), loudness steps going the wrong way (a third of them), and overlapping notes
-judged per hand. Runs with mismatched hands count towards note accuracy only, because their
+Thresholds are those in the single-run table below, plus five that aren't in it: a narrow
+loudness range (under 30, a warning rather than a single-run finding), note accuracy (any slip, 1.5%), hands apart without a consistent leader (15 ms, the edge of
+"On track"), loudness steps going the wrong way (a third of them), and one
+note standing out from its neighbours (below). Runs with mismatched hands count towards note accuracy only, because their
 other figures are unreliable (§6); the report says how many. Pedalled runs are left out of
-the note-connection habits.
+the note-connection habits. Metronome runs are left out of the evenness, tempo, drift and
+consistency habits (§8), and tips don't suggest turning on a metronome that was already on.
 
 **Single notes.** For loudness, timing and hand sync, each note's residual is compared with
 the median of the two notes on either side:
@@ -1344,14 +1353,15 @@ Each candidate finding carries a severity, and the three highest survive:
 | Hand imbalance | $\lvert\text{balance}\rvert > 10$ | $\lvert\text{balance}\rvert / 10$ |
 | Detached | $\text{articulation} > 0.3$ | $\text{articulation} \times 3$ |
 | Overlapping | $\text{articulation} < -0.2$ | $\lvert\text{articulation}\rvert \times 3$ |
+| Uneven joins | $\text{articulation\_var} > 0.15$ and above $\lvert\text{articulation}\rvert$ | $\text{articulation\_var} \times 3$ |
 
-Severities are normalised by their own trigger threshold, so a metric at twice its
-threshold outranks one at 1.1× its threshold regardless of unit. This is a heuristic
-ranking, not a calibrated one.
+Severities put different units on a roughly common footing, but not an equal one: at its own
+trigger, sync or balance scores 1 while tempo or drift scores 0.5, and dips and swells count one
+each. Loudness faults therefore tend to come first. The habit ranking above does divide every
+fault by its own threshold. Both are heuristics, not calibrated.
 
-Pedal, hand-mismatch and narrow-range warnings are surfaced **separately and above** the findings —
-they must always show, so they are not ranked against
-crescendo dips.
+Pedal, hand-mismatch and narrow-range warnings are surfaced **separately and above** the
+findings. They must always show, so they are not ranked against crescendo dips.
 
 Example output:
 
@@ -1407,7 +1417,7 @@ these objects):
 Notes on the shape:
 
 - `events` retains every raw note, so any metric can be recomputed later from stored
-  runs without asking the player to play again. This matters for v2 calibration.
+  runs without asking the player to play again. This matters for v3 calibration.
 - `sequence` carries the expected note count and peak index. Both are derivable from
   `config`, but storing them lets a consumer interpret `reversals` without re-deriving
   the scale.
@@ -1432,12 +1442,14 @@ downloaded file, `scale-practice-history-<timestamp>.json`.
 index.html          Screens: unsupported / onboarding / config / run / report
 README.md           Quick start
 DOCUMENTATION.md    This file
+QA.md               Log of design questions and answers
+CONTRIBUTING.md     Ground rules, and how to add a scale
 src/
   main.js           Entry point, screen routing, event wiring, run lifecycle
   midi.js           Web MIDI access, Recorder class, note pairing, CC64 watch
   scale.js          Scale tables, sequence generation (+ dormant fingering data)
   metrics.js        Hand separation, pairing, and every §7 metric
-  stats.js          mean, population stdev, least-squares fit
+  stats.js          mean, population stdev, least-squares fit, correlation
   run.js            Orchestrates one run: raw events + config → full metrics object
   findings.js       Metrics → ranked plain-English findings
   metric-info.js    Value, display fraction and plain-English text per headline metric
@@ -1450,6 +1462,10 @@ src/
   piano.js          Optional piano sound, from samples/piano/
   storage.js        localStorage history, JSON export, uuid
   style.css         Styling — large type, high contrast, generous targets
+samples/            Piano recordings, their licence and credit (§7.9)
+tools/              make-samples.py, which rebuilds the recordings
+test/               Test suite, and demo.html with its simulated piano (§16)
+screenshots/        The app, captured from the demo
 ```
 
 | Module | Depends on | Notes |
@@ -1459,10 +1475,10 @@ src/
 | `metrics.js` | `stats` | Pure; every function is independently testable |
 | `run.js` | `scale`, `metrics`, `storage` | Pure apart from `uuid`/`Date.now` |
 | `findings.js` | — | Pure; takes a run, returns strings |
-| `patterns.js` | `run`, `stats` | Pure; takes stored runs, returns habits |
+| `patterns.js` | `run`, `metrics`, `stats` | Pure; takes stored runs, returns habits |
 | `midi.js` | — | The only module touching Web MIDI |
-| `metric-info.js` | — | Pure; takes a run, returns text and numbers |
-| `ui.js`, `charts.js`, `guide.js`, `tooltip.js` | `metric-info`, `run`, `metrics` | The only modules touching the DOM besides `main` |
+| `metric-info.js` | `metrics` | Pure; takes a run, returns text and numbers |
+| `ui.js`, `charts.js`, `guide.js`, `tooltip.js` | `metric-info`, `run`, `metrics`, `stats` | The only modules touching the DOM besides `main` |
 | `metronome.js` | — | Web Audio; the beat timing itself is a pure function |
 | `piano.js` | — | Web Audio; choice of sample and loudness are pure functions |
 | `main.js` | everything | Wiring only |
@@ -1485,7 +1501,9 @@ made it testable by feeding synthetic events straight into `analyzeRun`.
 | Fewer than 2 notes in a hand | Dynamics and legato for that hand → `null` |
 | Hand streams differ in length | Run flagged; timing and sync → `null`; correctness, dynamics, legato and balance still computed per hand |
 | Played note count ≠ expected $N$ | Peak index clamped to $\min(k,\ \text{len}-1)$; metrics computed over the actual length, so a short run degrades rather than crashes |
-| All velocities identical | $\max v - \min v = 0$; normalised velocities default to 0, lumpiness to 0 |
+| All velocities identical | Dynamics score, range and lumpiness are all 0; every step counts as a reversal; the range warning shows |
+| Half of the scale has fewer than 3 notes | That half is left out of the dynamics score; if both are, the score is `null` |
+| Piano sound can't load | The switch turns itself off with a message; recording still works |
 | Note-off with no matching note-on | Ignored |
 | Pedal used | Run flagged prominently, metrics still reported |
 | `localStorage` unavailable or corrupt | History reads return `[]` rather than throwing |
@@ -1531,14 +1549,14 @@ metric is `null` and every unreliable run carries a visible flag.
 |---|---|
 | One missed note disrupts the report | See the known limitation in [§6](#6-hand-separation). Disclosed to the player, not corrected. |
 | Strip does not wrap | Beyond ~4 octaves the strip scrolls horizontally rather than wrapping to a second line. |
-| No per-note legato visual | Articulation is reported as three numbers per hand, not as a strip row. A deliberate v1 call — the strip already carries four rows and two more earned their space less than they cost in clutter. The per-note gaps are computed, so adding a row later is a few lines. |
+| No per-note legato visual | Articulation is reported as three numbers per hand, not as a strip row. A deliberate call — the strip already carries four rows and two more earned their space less than they cost in clutter. The per-note gaps are computed, so adding a row later is a few lines. |
 | Not tested on hardware | See [§16](#16-testing). |
 
 ### Deliberately not built
 
-These are v2 by design, not oversights:
+These are left for v3 by design, not oversights:
 
-- Scales other than C major.
+- Scales other than C major. The data model supports them, but there is no way to choose one yet.
 - Needleman–Wunsch alignment.
 - Calibrated composite score.
 
@@ -1546,7 +1564,7 @@ These are v2 by design, not oversights:
 
 ## 14. Roadmap
 
-### v2.1 — Calibrated composite score
+### v3.1 — Calibrated composite score
 
 The blocker is not code, it is data. Raw metrics live in different units and cannot be
 averaged; conversion to a common 0–100 scale requires anchor points, and nothing in the
@@ -1581,7 +1599,7 @@ Weights user-editable in an advanced panel.
 Because every run stores its complete raw event list, calibration can be performed
 retroactively against history already collected — no one has to replay anything.
 
-### v2.2 — Needleman–Wunsch alignment
+### v3.2 — Needleman–Wunsch alignment
 
 Replace the greedy matcher with full dynamic programming. Costs: match 0, substitution 1,
 gap 1. Fill the DP grid, trace back the minimum-cost path.
@@ -1591,15 +1609,16 @@ covers the overwhelming majority of real runs. It is weaker on dense or adjacent
 where a locally plausible choice can cascade. NW is optimal by construction and removes
 that whole class of misreport.
 
-### v2.3 — More scales
+### v3.3 — More scales
 
 The data structures are already general. Adding a scale requires:
 
 1. An interval array in `SCALES` (or a root pitch in `ROOT_PITCH`).
 2. A `{ cycle, first, last }` fingering entry per hand in `FINGERINGS` (see §3).
 
-Everything else — sequence folding, fingering expansion, crossing derivation, every
-metric — is derived. Nothing else in the codebase needs to change.
+Sequence folding, fingering expansion, crossing derivation and every metric are derived from
+that. What is still missing is a way to choose a scale: `currentConfig` in `src/main.js`
+always sends C major, and the set-up screen says so.
 
 **One known limit of the fingering model.** It assumes the descent reuses the ascending
 fingering reversed, which holds for C major and most standard scales. Scales where the
@@ -1609,7 +1628,7 @@ before those scales ship. Likewise, the model assumes one fixed cycle per hand p
 scale; it does not express fingerings that change between the first and later octaves
 beyond the `first`/`last` overrides.
 
-### v2.4 — The consistency detector (built)
+### Done in v2 — The consistency detector
 
 > **Built, as described in [§9](#9-findings-engine).** The original design is kept below for its
 > reasoning. One change: notes are compared with their neighbours, not with the whole run.
@@ -1711,10 +1730,9 @@ about people, and it has not been tested on anyone.
 ### Persisted test suite
 
 `test/` holds a real, re-runnable test suite — no framework, no build step, no test
-runner installed (there is no Node, Deno, Bun or working Python on the machine this was
-built on), so it runs the same way the app does: open `test/index.html` in a browser.
+runner installed, so it runs the same way the app does: open `test/index.html` in a browser.
 `test/assert.js` is a ~30-line harness (`test`, `assert`, `assertEqual`, `assertClose`);
-`test/tests.js` holds the cases. 48 cases as of this writing, all passing — the runner
+`test/tests.js` holds the cases. 62 cases as of 2026-12-31, all passing — the runner
 prints the live count, which is the number to trust:
 
 | Area | What's covered |
@@ -1724,9 +1742,16 @@ prints the live count, which is the number to trust:
 | Pure math | `linreg` recovers a known slope/intercept exactly; `idealRamp` peaks at exactly 1 |
 | Note alignment | Exact match, one insertion, one deletion, one substitution — each classified correctly, not cascaded |
 | Full pipeline (`analyzeRun`) | A clean run scores clean across every metric; hand-pitch-overlap doesn't break separation (see below); one wrong note doesn't tank overall accuracy; a hand-count mismatch flags the run and nulls timing/sync while still computing dynamics; the pedal flag propagates; an all-flat-velocity run degrades to documented values (§12) instead of `NaN` or a crash |
+| Dynamics score and range | Flat, backwards and narrow playing score at or near their §7.3 values; a run stopped early is judged on the way up only; the range warning shows below 30 whatever else is wrong |
+| Labels | Note accuracy uses its stricter cut-offs |
 | Per-hand timing | Both hands measured on a clean run; a synthetic run where only the left hand decelerates is correctly attributed to that hand via `driftDifference`; per-hand timing survives a hand-count mismatch; stored `metrics.timing` carries scalars only, with the residual arrays confined to `_detail` per the §10 schema |
 | Legato | A run alternating $0.2\,T$ overlap and $0.2\,T$ gap: asserts the signed mean cancels to ≈0 while `articulation_abs`, `articulation_var` and the uneven-articulation finding all catch it |
-| Report rendering | Every renderer called against a real run object and checked for emitting output — a smoke test for DOM typos, which the pure-function tests cannot catch — plus the per-hand panel's empty state and the drift-difference finding wording |
+| Report rendering | Every renderer called against a real run object and checked for emitting output — a smoke test for DOM typos, which the pure-function tests cannot catch — plus the per-hand panel's empty state and the drift-difference finding wording; unmeasured metrics are blank, never zero; every walkthrough step points at something real |
+| Tooltips | One idea per line, on every kind except the velocity chart's |
+| Habits and progress | What must *not* be reported: one-off slips, fixed habits, bulging crescendos, too few runs, damaged runs. Also that one good run isn't "Improving" |
+| Metronome | Beats land on the tempo and rejoin it after a stall; its runs are left out of the right habits and charts only; tips and labels say when it was on |
+| Piano sound | Sample choice, keys, pedal and switching off; and, on rendered audio, that harder is louder, notes start within 4 ms and big chords don't distort |
+| Recording and hosting | Keys held at Stop are kept; asset paths are relative |
 
 Because the metric modules (`stats.js`, `scale.js`, `metrics.js`, `run.js`) have no DOM
 or MIDI dependency, this same suite would port to a real runner (Vitest, Jest, Node's
@@ -1756,6 +1781,7 @@ point and `localStorage` are replaced, so demo runs never reach the real history
   against real hardware. The MIDI layer's handling of real-world message quirks —
   running status, device-specific note-off conventions, timestamp precision — is
   implemented per spec but unconfirmed in practice.
+- **Nobody has listened to the piano sound** on a real keyboard, or measured its delay.
 - **No real playing.** Every test case above uses synthetic events with known
   properties. Synthetic data cannot stress the clustering window against a real player's
   hand spread, and cannot tell us whether the thresholds are calibrated sensibly.
@@ -1779,6 +1805,9 @@ python3 -m http.server 8000      # if Python is installed
 ```
 
 Then open `http://localhost:8000` in Chrome.
+
+**If the page is blank below the header after an update**, Chrome is mixing old saved files
+with new ones. Reload with Cmd+Shift+R (Ctrl+Shift+R on Windows); a normal reload may not be enough.
 
 ### Deploying
 

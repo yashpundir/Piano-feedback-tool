@@ -55,13 +55,13 @@ refuses to run without it.
 
 Working today: MIDI capture and device picking, C major in 1–4 octaves, and the full
 metric set — timing (tempo offset, drift, jitter, per hand and combined), note accuracy
-by edit-distance alignment, dynamics (score, range, reversals, lumpiness), hand
+by aligning them with the expected scale, dynamics (score, range, reversals, lumpiness), hand
 synchronisation, per-note velocity and timing residuals, legato, hand balance and
-sustain-pedal detection. An optional metronome
-clicks at the target tempo. An optional piano sound
-plays your notes through the computer, for keyboards without speakers. The report gives a spider chart, a per-note strip, a velocity chart against
-the ideal shape, up to three habits found across recent runs, progress charts, and a guided walkthrough for
-beginners, and `localStorage` history with JSON export.
+sustain-pedal detection. An optional metronome clicks at the target tempo, and an optional
+piano sound plays your notes through the computer, for keyboards without speakers. The report
+gives a spider chart, a per-note strip, a velocity chart against the ideal shape, up to three
+habits found across recent runs, progress charts and a guided walkthrough for beginners.
+History is kept in `localStorage`, with JSON export.
 
 Deliberately **not** built yet: scales other than C major, Needleman–Wunsch alignment,
 and a calibrated 0–100 composite score. The last one is blocked on data, not code —
@@ -90,7 +90,8 @@ Start with `DOCUMENTATION.md` §7 if you want to understand the scoring; start w
 ## Contributing
 
 Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new scale is the
-most self-contained starting point and needs no code changes, only two data entries.
+most self-contained starting point: the data is one or two entries, plus a way to choose it on
+the set-up screen, which doesn't exist yet.
 
 Please run the test suite (`test/index.html`, look for `ALL PASS`) before opening a PR.
 
