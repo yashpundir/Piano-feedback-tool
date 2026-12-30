@@ -68,13 +68,13 @@ export function renderRadar(container, run) {
       "text-anchor": Math.abs(dx) < 5 ? "middle" : dx > 0 ? "start" : "end",
       class: missing ? "radar-label missing" : "radar-label",
     }, m.axis);
-    label.dataset.tip = `${m.label}: ${m.value ?? "not measured this run"}`;
+    label.dataset.tip = `${m.label}\n${m.value ?? "Not measured this run"}`;
     root.appendChild(label);
     if (missing) return;
     const [x, y] = at(i, m.closeness);
-    root.appendChild(svg("circle", { cx: x, cy: y, r: 5, class: `radar-dot ${level(m.closeness).key}` }));
+    root.appendChild(svg("circle", { cx: x, cy: y, r: 5, class: `radar-dot ${level(m).key}` }));
     const hit = svg("circle", { cx: x, cy: y, r: 16, fill: "transparent" });
-    hit.dataset.tip = `${m.label}: ${m.value}`;
+    hit.dataset.tip = `${m.label}\n${m.value}`;
     root.appendChild(hit);
   });
   container.appendChild(root);
@@ -127,7 +127,7 @@ export function renderVelocityChart(container, run) {
     cursor.setAttribute("x2", x(i));
     cursor.setAttribute("visibility", "visible");
     showTip(
-      `Note ${i + 1}: right ${right[i] ?? "–"}, left ${left[i] ?? "–"}, ideal ${Math.round(ideal[i])}`,
+      `Note ${i + 1}\nRight hand: ${right[i] ?? "–"}\nLeft hand: ${left[i] ?? "–"}\nIdeal: ${Math.round(ideal[i])}`,
       box.left + (x(i) / W) * box.width, box.top + 20
     );
   });
@@ -156,7 +156,8 @@ export function trend(values) {
 }
 
 // One small chart per headline metric, all on the spider chart's 0-to-edge scale.
-// `runs` come from analyzeHistory, oldest first. Unmeasured runs leave a gap in the line.
+// `runs` come from analyzeHistory, oldest first. Unmeasured runs leave a gap in the line;
+// metronome runs are skipped altogether for the metrics a click helps.
 export function renderProgress(container, runs) {
   container.innerHTML = "";
   const shown = runs.slice(-PROGRESS_RUNS);
@@ -167,11 +168,12 @@ export function renderProgress(container, runs) {
   const described = shown.map(describeMetrics);
   const W = 220;
   const H = 64;
-  const x = (i) => 6 + (i / (shown.length - 1)) * (W - 12);
   const y = (c) => H - 6 - c * (H - 12);
 
   described[0].forEach((metric, mi) => {
-    const series = described.map((d) => d[mi]);
+    const kept = shown.map((_, i) => i).filter((i) => !(metric.clickHelps && shown[i].config.metronome));
+    const series = kept.map((i) => described[i][mi]);
+    const x = (i) => (series.length === 1 ? W / 2 : 6 + (i / (series.length - 1)) * (W - 12));
     const tile = document.createElement("div");
     tile.className = "progress-tile";
     const direction = trend(series.map((m) => m.closeness).filter((c) => c !== null));
@@ -196,15 +198,18 @@ export function renderProgress(container, runs) {
       const last = i === series.length - 1;
       root.appendChild(svg("circle", { cx: x(i), cy: y(m.closeness), r: last ? 4.5 : 2.5, class: "progress-dot" }));
       const hit = svg("circle", { cx: x(i), cy: y(m.closeness), r: 9, fill: "transparent" });
-      const when = new Date(shown[i].timestamp).toLocaleDateString([], { day: "numeric", month: "short" });
-      hit.dataset.tip = `${when}: ${m.value}`;
+      const when = new Date(shown[kept[i]].timestamp).toLocaleDateString([], { day: "numeric", month: "short" });
+      hit.dataset.tip = `${when}\n${m.value}`;
       root.appendChild(hit);
     });
     tile.appendChild(root);
 
     const latest = document.createElement("div");
     latest.className = "hint";
-    latest.textContent = `Latest: ${series[series.length - 1].value ?? "not measured"}`;
+    const leftOut = shown.length - kept.length;
+    latest.textContent = series.length === 0
+      ? "Play without the metronome to track this."
+      : `Latest: ${series[series.length - 1].value ?? "not measured"}${leftOut ? ` (${leftOut} metronome ${leftOut === 1 ? "run" : "runs"} not counted)` : ""}`;
     tile.appendChild(latest);
     container.appendChild(tile);
   });

@@ -6,10 +6,10 @@ export function buildSteps(run) {
   const metrics = describeMetrics(run).map((m) => ({
     target: `[data-metric="${m.key}"]`,
     title: m.label,
-    status: level(m.closeness),
+    status: level(m),
     paragraphs: m.closeness === null
       ? [m.what, "This one couldn't be measured for this run, so it's left blank. That isn't a bad result."]
-      : [m.what, m.yours],
+      : [m.what, ...m.yours.split("\n")],
     tip: m.closeness === null ? null : m.tip,
   }));
 
@@ -61,6 +61,7 @@ export function buildSteps(run) {
       paragraphs: [
         "What to work on tells you what to fix. This tells you whether it's working. Each small chart follows one measure over your last 20 full runs, and higher is closer to the target. A gap means it couldn't be measured that time.",
         "Improving and Slipping only appear when your last 3 runs differ from the earlier ones by more than your usual ups and downs.",
+        "Runs played with the metronome don't count towards Timing evenness, Tempo or Connection consistency here, because the clicks do part of that work for you. They count for everything else.",
         "Your runs are saved only in this browser. Export them if you want a copy.",
       ],
     },

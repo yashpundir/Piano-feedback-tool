@@ -1,9 +1,11 @@
 // Finds habits: faults that repeat across recent runs, as opposed to one run's slips.
 // See DOCUMENTATION.md §9. Pure: takes stored runs, returns plain objects.
 import { analyzeRun, pitchName } from "./run.js";
+import { MIN_RANGE } from "./metrics.js";
 import { mean, stdev } from "./stats.js";
 
 export const WINDOW = 10; // recent runs considered, so a habit you fix drops off the list
+const LOOKBACK = 20; // how far back to look for them when some runs can't be used
 export const MIN_RUNS = 3; // fewest runs before anything can be called a pattern
 const MIN_RATE = 0.6; // share of those runs that must show it
 const RATIO_CAP = 4; // stops one extreme metric crowding out everything else
@@ -13,6 +15,11 @@ const RATIO_CAP = 4; // stops one extreme metric crowding out everything else
 const NOTE_MIN_RUNS = 5;
 const NOTE_MIN_RATE = 0.7;
 const NOTE_MIN_T = 4; // mean must be this many standard errors from zero
+
+// Faults a metronome noticeably steadies. Runs played with it say little about the
+// player's own pulse, so these are judged only on runs without it.
+const CLICK_HELPS = new Set(["evenness", "tempo", "drift", "consistency"]);
+const usable = (family, r) => !(CLICK_HELPS.has(family) && r.config.metronome);
 
 const median = (xs) => {
   const s = xs.slice().sort((a, b) => a - b);
@@ -49,6 +56,7 @@ function wrongWay(run, hand, rising) {
 
 // Each detector gives a value per run and the threshold at which it counts as a fault.
 // Thresholds are those used for single-run findings (§9) where one exists.
+// `tipWithClick`: used when the latest run already had the metronome on.
 // `family`: only the strongest of a family is reported, so one fault can't fill the list.
 function detectors() {
   const list = [
@@ -64,6 +72,7 @@ function detectors() {
       text: () => "Your notes are unevenly spaced.",
       amount: (v) => `typically off by ${pct(v)} of a note`,
       tip: "Practise with the metronome at a speed where every note feels easy.",
+      tipWithClick: "Slow the metronome down until every note feels easy, then build the speed back up.",
     },
     {
       family: "sync", threshold: 15,
@@ -81,13 +90,15 @@ function detectors() {
         text: () => `You play ${sign > 0 ? "slower" : "faster"} than the tempo you set.`,
         amount: (v) => `typically by ${pct(v)}`,
         tip: "Turn on the metronome and let a few clicks go by before you start.",
+        tipWithClick: "Once you're comfortable with the metronome, turn it off and try to keep the same speed.",
       },
       {
         family: "drift", threshold: 0.1,
         value: (r) => r.metrics.timing && sign * r.metrics.timing.drift,
         text: () => `You ${sign > 0 ? "slow down" : "speed up"} as the scale goes on.`,
         amount: (v) => `typically by ${pct(v)} from start to finish`,
-        tip: "Keep the metronome on for the whole scale and check you're still with it at the end.",
+        tip: "Turn on the metronome for the whole scale and check you're still with it at the end.",
+        tipWithClick: "Check you're still with the metronome at the end, then try to hold that speed without it.",
       }
     );
   }
@@ -117,7 +128,7 @@ function detectors() {
       },
       {
         family: "dynamics", byHand: hand, id: "range", threshold: 1,
-        value: (r) => r.metrics.dynamics[hand] && 30 / Math.max(r.metrics.dynamics[hand].range, 1),
+        value: (r) => r.metrics.dynamics[hand] && MIN_RANGE / Math.max(r.metrics.dynamics[hand].range, 1),
         text: (hands) => `There isn't much difference between soft and loud in ${hands}.`,
         tip: "Start softer than feels natural, so you have room to grow.",
       },
@@ -157,9 +168,12 @@ function detectors() {
   return list;
 }
 
+const describeRuns = (family, runs) =>
+  CLICK_HELPS.has(family) && runs.some((r) => r.config.metronome) ? "recent runs without the metronome" : "recent runs";
+
 function evaluate(d, runs) {
   const values = runs
-    .filter((r) => (d.needsPairs === false || !r.handMismatch) && !(d.needsNoPedal && r.pedalDetected))
+    .filter((r) => usable(d.family, r) && (d.needsPairs === false || !r.handMismatch) && !(d.needsNoPedal && r.pedalDetected))
     .slice(-WINDOW)
     .map(d.value)
     .filter(has);
@@ -210,8 +224,7 @@ export function consistentNotes(runsOfResiduals, threshold, skip = []) {
 function notePatterns(runs, config) {
   const same = runs
     .filter((r) => !r.handMismatch && r.config.octaves === config.octaves && r.config.root === config.root && r.config.mode === config.mode)
-    .filter((r) => r._detail.R.length === r.sequence.N)
-    .slice(-WINDOW);
+    .filter((r) => r._detail.R.length === r.sequence.N);
   if (same.length < NOTE_MIN_RUNS) return [];
   const { expected } = same[same.length - 1]._detail;
   const k = expected.k;
@@ -248,7 +261,8 @@ function notePatterns(runs, config) {
 
   const out = [];
   for (const kind of kinds) {
-    const all = consistentNotes(same.map(kind.residuals), kind.threshold, kind.skip);
+    const judged = same.filter((r) => usable(kind.family, r)).slice(-WINDOW);
+    const all = consistentNotes(judged.map(kind.residuals), kind.threshold, kind.skip);
     for (const up of [true, false]) {
       const notes = all.filter((f) => f.avg > 0 === up).sort((a, b) => Math.abs(b.avg) - Math.abs(a.avg)).slice(0, 3);
       if (!notes.length) continue;
@@ -258,7 +272,7 @@ function notePatterns(runs, config) {
       out.push({
         family: kind.family, notes: notes.map((f) => f.i),
         text: kind.text(up, where),
-        evidence: `${notes.length > 1 ? "Clearest one seen" : "Seen"} in ${top.hits} of ${top.of} recent runs, ${kind.amount(top.avg)}.`,
+        evidence: `${notes.length > 1 ? "Clearest one seen" : "Seen"} in ${top.hits} of ${top.of} ${describeRuns(kind.family, runs)}, ${kind.amount(top.avg)}.`,
         tip: kind.tip,
         score: (top.hits / top.of) * Math.min(Math.abs(top.avg) / kind.threshold, RATIO_CAP),
       });
@@ -269,15 +283,22 @@ function notePatterns(runs, config) {
 
 // `runs` from analyzeHistory, oldest first. Returns the top three habits and how many
 // runs stood behind them.
-export function findPatterns(runs) {
+export function findPatterns(allRuns) {
+  const runs = allRuns.slice(-LOOKBACK);
   const recent = runs.slice(-WINDOW);
-  const result = { patterns: [], runs: runs.length, leftOut: recent.filter((r) => r.handMismatch).length };
+  const result = {
+    patterns: [],
+    runs: runs.length,
+    leftOut: recent.filter((r) => r.handMismatch).length,
+    withClick: recent.filter((r) => r.config.metronome).length,
+  };
   if (runs.length < MIN_RUNS) return result;
+  const clickOn = runs[runs.length - 1].config.metronome;
 
   const passed = detectors().map((d) => evaluate(d, runs)).filter(Boolean);
   const candidates = notePatterns(runs, runs[runs.length - 1].config);
-  const seen = "recent runs";
   for (const p of passed) {
+    const seen = describeRuns(p.family, runs);
     const twin = p.byHand && passed.find((q) => q.id === p.id && q.byHand && q.byHand !== p.byHand);
     if (twin && p.byHand === "R") continue; // reported once, from the left-hand entry
     const amount = p.amount ? `, ${p.amount(twin ? (p.typical + twin.typical) / 2 : p.typical)}` : "";
@@ -287,7 +308,7 @@ export function findPatterns(runs) {
       evidence: twin
         ? `Left hand in ${p.hits} of ${p.of} ${seen}, right hand in ${twin.hits} of ${twin.of}${amount}.`
         : `Seen in ${p.hits} of ${p.of} ${seen}${amount}.`,
-      tip: p.tip,
+      tip: (clickOn && p.tipWithClick) || p.tip,
       score: Math.max(p.score, twin ? twin.score : 0),
     });
   }

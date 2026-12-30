@@ -1,5 +1,6 @@
 import { pitchName } from "./run.js";
 import { describeMetrics, level } from "./metric-info.js";
+import { MIN_RANGE } from "./metrics.js";
 
 export function renderDeviceOptions(select, inputs) {
   select.innerHTML = "";
@@ -41,9 +42,9 @@ export function renderSubmetrics(container, run) {
     row.querySelector(".metric-name span").textContent = m.label;
     const info = row.querySelector(".info");
     info.dataset.tip = m.short;
-    info.setAttribute("aria-label", `${m.label}: ${m.short}`);
+    info.setAttribute("aria-label", `${m.label}: ${m.short.replace(/\n+/g, " ")}`);
     row.querySelector(".metric-value").textContent = m.value ?? "–";
-    const status = level(m.closeness);
+    const status = level(m);
     const statusEl = row.querySelector(".status");
     statusEl.classList.add(status.key);
     statusEl.textContent = status.text;
@@ -121,6 +122,12 @@ function colorClass(value, greenMax, amberMax) {
   return "r";
 }
 
+function loudnessTip(i, played, ideal) {
+  const diff = Math.round(played - ideal);
+  const verdict = diff === 0 ? "Right on target" : `${Math.abs(diff)} too ${diff > 0 ? "loud" : "soft"}`;
+  return `Note ${i + 1}\nPlayed ${played}, target ${Math.round(ideal)}\n${verdict}`;
+}
+
 export function renderNoteStrip(container, run) {
   container.innerHTML = "";
   const { expected, L, R, T } = run._detail;
@@ -142,7 +149,7 @@ export function renderNoteStrip(container, run) {
       thresholds: [0.05, 0.15],
       title: (i, v) => (v === null
           ? "Not measured"
-          : `Note ${i + 1}: the space before the next note was ${Math.abs(v * T).toFixed(0)} ms ${v >= 0 ? "longer" : "shorter"} than your steady pace`),
+          : `Note ${i + 1}\n${Math.abs(v * T).toFixed(0)} ms ${v >= 0 ? "longer" : "shorter"} than your steady pace before the next note`),
     },
     {
       name: "Loudness, right",
@@ -154,7 +161,7 @@ export function renderNoteStrip(container, run) {
       title: (i, v) =>
         v === null
           ? "Not measured"
-          : `Note ${i + 1}: played ${R[i].velocity}, ideal ${Math.round(run._detail.dynamicsR.idealVelocities[i])} (${v >= 0 ? "+" : ""}${v.toFixed(0)})`,
+          : loudnessTip(i, R[i].velocity, run._detail.dynamicsR.idealVelocities[i]),
     },
     {
       name: "Loudness, left",
@@ -166,7 +173,7 @@ export function renderNoteStrip(container, run) {
       title: (i, v) =>
         v === null
           ? "Not measured"
-          : `Note ${i + 1}: played ${L[i].velocity}, ideal ${Math.round(run._detail.dynamicsL.idealVelocities[i])} (${v >= 0 ? "+" : ""}${v.toFixed(0)})`,
+          : loudnessTip(i, L[i].velocity, run._detail.dynamicsL.idealVelocities[i]),
     },
     {
       name: "Hand sync",
@@ -175,7 +182,7 @@ export function renderNoteStrip(container, run) {
         return run._detail.paired[i].L.onset - run._detail.paired[i].R.onset;
       }),
       thresholds: [10, 25],
-      title: (i, v) => (v === null ? "Not measured" : `Note ${i + 1}: left hand ${Math.abs(v).toFixed(0)} ms ${v >= 0 ? "after" : "before"} right`),
+      title: (i, v) => (v === null ? "Not measured" : `Note ${i + 1}\nLeft hand ${Math.abs(v).toFixed(0)} ms ${v >= 0 ? "after" : "before"} right`),
     },
   ];
 
@@ -229,12 +236,20 @@ export function renderFlags(container, run) {
     div.textContent = "Left and right hand note counts didn't match, so timing and hand sync were skipped for this run. One missed or extra note can also throw off the loudness, connection and balance results, so treat those with caution.";
     container.appendChild(div);
   }
+  const narrow = ["R", "L"].filter((h) => run.metrics.dynamics[h] && run.metrics.dynamics[h].range < MIN_RANGE);
+  if (narrow.length) {
+    const div = document.createElement("div");
+    div.className = "flag range";
+    const ranges = narrow.map((h) => `${run.metrics.dynamics[h].range} in your ${h === "R" ? "right" : "left"} hand`);
+    div.textContent = `Your loudness barely changed: from softest to loudest you covered only ${ranges.join(" and ")}. Aim for at least ${MIN_RANGE}. Start softer than feels natural, so you have room to grow.`;
+    container.appendChild(div);
+  }
 }
 
 export function renderRunFacts(container, run) {
-  const { root, mode, octaves, bpm } = run.config;
+  const { root, mode, octaves, bpm, metronome } = run.config;
   const when = new Date(run.timestamp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-  container.textContent = `${root} ${mode} · ${octaves} octave${octaves === 1 ? "" : "s"} · ${bpm} BPM · ${when}`;
+  container.textContent = `${root} ${mode} · ${octaves} octave${octaves === 1 ? "" : "s"} · ${bpm} BPM${metronome ? " · metronome on" : ""} · ${when}`;
 }
 
 // The headline section: habits seen across recent runs. This run's own slips sit behind a
@@ -253,6 +268,9 @@ export function renderPatterns({ note, list, thisRun }, result, minRuns) {
   }
   if (!learning && result.leftOut > 0) {
     note.textContent += ` ${result.leftOut} recent ${result.leftOut === 1 ? "run" : "runs"} had missed or extra notes, so only note accuracy was counted from ${result.leftOut === 1 ? "it" : "them"}.`;
+  }
+  if (!learning && result.withClick > 0) {
+    note.textContent += ` ${result.withClick} recent ${result.withClick === 1 ? "run" : "runs"} used the metronome, so evenness, tempo and connection consistency weren't judged from ${result.withClick === 1 ? "it" : "them"}.`;
   }
   for (const p of result.patterns) {
     const li = document.createElement("li");

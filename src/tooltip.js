@@ -8,7 +8,17 @@ export function showTip(text, x, y) {
     el.setAttribute("role", "tooltip");
     document.body.appendChild(el);
   }
-  el.textContent = text;
+  // Each line is its own paragraph. A blank line starts the notes, set apart by a divider.
+  el.replaceChildren(...text.split("\n\n").map((section, i) => {
+    const div = document.createElement("div");
+    if (i > 0) div.className = "tip-notes";
+    div.append(...section.split("\n").map((line) => {
+      const p = document.createElement("p");
+      p.textContent = line;
+      return p;
+    }));
+    return div;
+  }));
   el.hidden = false;
   const { width, height } = el.getBoundingClientRect();
   const left = Math.max(8, Math.min(x - width / 2, document.documentElement.clientWidth - width - 8));

@@ -1,4 +1,4 @@
-import { mean, stdev, linreg } from "./stats.js";
+import { mean, stdev, linreg, correlation } from "./stats.js";
 
 // ---- Hand separation & pairing (§3) ----
 //
@@ -128,14 +128,29 @@ export function idealRamp(n, k) {
   return out;
 }
 
+// Softest to loudest, in velocity units. Below this the player isn't really doing the
+// exercise: the score is scaled down and the report warns about it.
+export const MIN_RANGE = 30;
+
+// Score for one half of the scale (0..1): did loudness move with the ramp, and by enough?
+// Correlation gives flat, random and backwards playing about zero, which the average distance from the
+// ramp did not (§7.3).
+function scoreHalf(velocities, ramp) {
+  const size = Math.max(...velocities) - Math.min(...velocities);
+  return Math.max(0, correlation(velocities, ramp)) * Math.min(1, size / MIN_RANGE);
+}
+
 export function computeDynamics(velocities, k) {
   const n = velocities.length;
   const u = idealRamp(n, k);
   const minV = Math.min(...velocities);
   const maxV = Math.max(...velocities);
   const span = maxV - minV;
-  const vtilde = velocities.map((v) => (span === 0 ? 0 : (v - minV) / span));
-  const shape = 1 - mean(vtilde.map((vt, i) => Math.abs(vt - u[i])));
+  // The top note belongs to both halves. A half cut off before three notes isn't scored.
+  const halves = [[0, k + 1], [k, n]].filter(([from, to]) => to - from >= 3);
+  const score = halves.length
+    ? mean(halves.map(([from, to]) => scoreHalf(velocities.slice(from, to), u.slice(from, to))))
+    : null;
   const range = span;
 
   const d = [];
@@ -150,7 +165,7 @@ export function computeDynamics(velocities, k) {
   const lumpiness = muD === 0 ? 0 : mean(absD.map((a) => Math.abs(a - muD))) / muD;
 
   const idealVelocities = u.map((ui) => minV + ui * span);
-  return { shape, range, reversals, lumpiness, u, idealVelocities };
+  return { score, range, reversals, lumpiness, u, idealVelocities };
 }
 
 // ---- 4.4 Hand synchronisation ----

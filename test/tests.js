@@ -2,7 +2,7 @@ import { test, assert, assertEqual, assertClose, assertDeepEqual } from "./asser
 import { generateSequence, generateFingering, deriveCrossings } from "../src/scale.js";
 import { analyzeRun } from "../src/run.js";
 import { linreg } from "../src/stats.js";
-import { idealRamp, alignGreedy } from "../src/metrics.js";
+import { idealRamp, alignGreedy, computeDynamics } from "../src/metrics.js";
 import { generateFindings } from "../src/findings.js";
 import {
   renderSubmetrics,
@@ -11,11 +11,13 @@ import {
   renderFindings,
   renderFlags,
   renderPatterns,
+  renderRunFacts,
 } from "../src/ui.js";
 import { renderRadar, renderVelocityChart, renderProgress, trend } from "../src/charts.js";
 import { analyzeHistory, findPatterns, consistentNotes, MIN_RUNS } from "../src/patterns.js";
-import { describeMetrics } from "../src/metric-info.js";
+import { describeMetrics, level } from "../src/metric-info.js";
 import { buildSteps } from "../src/guide.js";
+import { showTip, hideTip } from "../src/tooltip.js";
 import { dueBeats } from "../src/metronome.js";
 import { Recorder } from "../src/midi.js";
 
@@ -189,7 +191,7 @@ test("analyzeRun: a clean, correct run scores as clean across every metric", () 
   assertClose(run.metrics.timing.drift, 0, 1e-6);
   assertClose(run.metrics.timing.jitter, 0, 1e-6);
   assertClose(run.metrics.sync.bias, 3, 0.5, "L onsets were 3ms after R");
-  assertClose(run.metrics.dynamics.R.shape, 1, 0.05);
+  assertClose(run.metrics.dynamics.R.score, 1, 0.05);
   assertClose(run.metrics.dynamics.R.range, 60, 0.1);
   assertClose(run.metrics.balance, -5, 0.1, "L was 5 velocity units quieter");
 });
@@ -340,6 +342,53 @@ test("dynamics: still rising after the peak flags a reversal exactly at step k",
   assert(!rev.includes(expected.k - 1), "the step INTO the peak was correctly rising and must not be flagged");
 });
 
+test("dynamics score: flat, backwards and narrow playing can't pass for a crescendo", () => {
+  const ramp = idealRamp(29, 14);
+  const score = (velocity) => computeDynamics(ramp.map(velocity), 14).score;
+  assertClose(score((u) => 40 + 50 * u), 1, 1e-9);
+  assertEqual(score(() => 60), 0);
+  assertEqual(score((u) => 90 - 50 * u), 0);
+  assert(score((u, i) => (i === 5 ? 45 : i === 20 ? 75 : 60)) < 0.15, "two odd notes are not a crescendo");
+  assertClose(score((u) => 55 + 15 * u), 0.5, 1e-9); // perfect shape, half the range
+  assertClose(score((u, i) => 40 + 50 * Math.min(1, i / 14)), 0.5, 1e-9); // grows, then never fades
+});
+
+test("dynamics score: a run stopped before the top is judged on the way up only", () => {
+  assertClose(computeDynamics([40, 50, 60, 70, 80], 4).score, 1, 1e-9);
+});
+
+test("range warning: shows below 30 however many other faults there are, and not at 30", () => {
+  const expected = generateSequence(CONFIG);
+  const ramp = idealRamp(expected.N, expected.k);
+  const warned = (range) => {
+    const { events } = buildCleanRunEvents(CONFIG, expected);
+    const run = analyzeRun(CONFIG, events, false);
+    for (const hand of ["L", "R"]) {
+      run.metrics.dynamics[hand] = computeDynamics(ramp.map((u, i) => (range === 15 ? 55 + (i * 7) % 16 : 50 + range * u)), expected.k);
+    }
+    const flags = document.createElement("div");
+    renderFlags(flags, run);
+    return flags.querySelector(".flag.range") !== null;
+  };
+  assertEqual(warned(15), true);
+  assertEqual(warned(29), true);
+  assertEqual(warned(30), false);
+});
+
+test("labels: note accuracy is held to a stricter standard than the rest", () => {
+  const expected = generateSequence(CONFIG);
+  const { events } = buildCleanRunEvents(CONFIG, expected);
+  const run = analyzeRun(CONFIG, events, false);
+  const labelAt = (accuracy) => {
+    run.metrics.correctness.accuracy = accuracy;
+    return level(describeMetrics(run).find((m) => m.key === "accuracy")).text;
+  };
+  assertEqual(labelAt(0.95), "On track");
+  assertEqual(labelAt(0.9), "Getting there");
+  assertEqual(labelAt(0.71), "Needs work");
+  assertEqual(level({ closeness: 0.71 }).text, "On track");
+});
+
 test("findings: a dip before the peak and a swell after it are reported as different faults", () => {
   const base = {
     sequence: { N: 29, k: 14 },
@@ -351,7 +400,7 @@ test("findings: a dip before the peak and a swell after it are reported as diffe
       balance: null,
       correctness: { M: 1, S: 0, I: 0, D: 0, accuracy: 1 },
       dynamics: {
-        R: { shape: 0.9, range: 60, reversals: [3, 20], lumpiness: 0.2 },
+        R: { score: 0.9, range: 60, reversals: [3, 20], lumpiness: 0.2 },
         L: null,
       },
     },
@@ -400,7 +449,7 @@ test("findings: location phrases are grammatical at one, few and many reversals"
     metrics: {
       timing: null, timingPerHand: null, sync: null, legato: null, balance: null,
       correctness: { M: 1, S: 0, I: 0, D: 0, accuracy: 1 },
-      dynamics: { R: { shape: 0.9, range: 60, reversals, lumpiness: 0.2 }, L: null },
+      dynamics: { R: { score: 0.9, range: 60, reversals, lumpiness: 0.2 }, L: null },
     },
   });
 
@@ -487,7 +536,7 @@ test("analyzeRun: a run with no crescendo (flat velocity) is reported, not crash
   }
   const run = analyzeRun(CONFIG, events, false);
   assertEqual(run.metrics.dynamics.R.range, 0, "flat velocity means zero range");
-  assert(!Number.isNaN(run.metrics.dynamics.R.shape), "the span=0 guard must prevent NaN, not just avoid throwing");
+  assertEqual(run.metrics.dynamics.R.score, 0, "flat playing scores zero, not NaN");
   assertEqual(run.metrics.dynamics.R.reversals.length, expected.N - 1, "every flat step counts as a reversal");
 });
 
@@ -569,19 +618,19 @@ test("guide: every step points at something that exists on the report", async ()
 
 // A clean run with optional faults: lead (ms the left hand is early) and heavy
 // ([note index, extra velocity] in the right hand).
-function savedRun({ lead = 0, heavy = null, miss = null, notes = 29 } = {}) {
+function savedRun({ lead = 0, heavy = null, miss = null, notes = 29, slow = 1, metronome = false } = {}) {
   const expected = generateSequence(CONFIG);
   const T = 60000 / (CONFIG.bpm * CONFIG.notesPerBeat);
   const events = [];
   for (let i = 0; i < notes; i++) {
     const u = i <= 14 ? i / 14 : (28 - i) / 14;
     const v = Math.round(40 + u * 56);
-    const on = 1000 + i * T;
+    const on = 1000 + i * T * slow;
     events.push({ pitch: expected.LH[i], velocity: v, onset: on - lead, offset: on + T - lead });
     if (i === miss) continue;
     events.push({ pitch: expected.RH[i], velocity: v + (heavy && heavy[0] === i ? heavy[1] : 0), onset: on, offset: on + T });
   }
-  return { runId: "t", timestamp: 0, config: CONFIG, events, pedalDetected: false };
+  return { runId: "t", timestamp: 0, config: { ...CONFIG, metronome }, events, pedalDetected: false };
 }
 const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));
 const habits = (history) => findPatterns(analyzeHistory(history)).patterns.map((p) => p.text);
@@ -632,6 +681,96 @@ test("habits: the panel explains itself with too little history, and lists habit
   const later = parts();
   renderPatterns(later, findPatterns(analyzeHistory(times(5, () => savedRun({ lead: 30 })))), MIN_RUNS);
   assert(later.list.childElementCount === 1 && !later.thisRun.open);
+});
+
+test("metronome: runs with it say nothing about tempo habits, but still count for hand sync", () => {
+  const find = (history) => findPatterns(analyzeHistory(history));
+  const tempo = (result) => result.patterns.find((p) => p.family === "tempo");
+  const on = { slow: 1.1, lead: 30, metronome: true };
+  const allOn = find(times(5, () => savedRun(on)));
+  assertEqual(tempo(allOn), undefined);
+  assert(allOn.patterns.some((p) => p.family === "sync"), "hand sync should still be judged");
+  assertEqual(allOn.withClick, 5);
+
+  const off = () => savedRun({ slow: 1.1 });
+  assert(tempo(find(times(4, off))).tip.startsWith("Turn on the metronome"));
+  const mixed = tempo(find([...times(4, off), ...times(3, () => savedRun(on))]));
+  assert(mixed.evidence.includes("4 of 4 recent runs without the metronome"), mixed.evidence);
+  assert(!mixed.tip.startsWith("Turn on"), "it was already on");
+  assertEqual(tempo(find([...times(5, off), ...times(20, () => savedRun(on))])), undefined, "old evidence expires");
+});
+
+test("metronome: consistency habits need runs without it, connection habits don't", () => {
+  // Every other note is cut very short: on average detached, and joined unevenly.
+  const choppy = (metronome) => {
+    const run = savedRun({ metronome });
+    const T = 60000 / (CONFIG.bpm * CONFIG.notesPerBeat);
+    run.events.forEach((e) => {
+      const odd = Math.round((e.onset - 1000) / T) % 2;
+      e.offset = e.onset + T * (odd ? 0.1 : 0.6);
+    });
+    return run;
+  };
+  const families = (metronome) => findPatterns(analyzeHistory(times(5, () => choppy(metronome)))).patterns.map((p) => p.family);
+  assert(families(false).includes("consistency") && families(false).includes("connection"), String(families(false)));
+  assert(!families(true).includes("consistency") && families(true).includes("connection"), String(families(true)));
+});
+
+test("metronome: the tempo tip never says to turn on what was already on", () => {
+  const tip = (metronome) => describeMetrics(analyzeHistory([savedRun({ metronome })])[0]).find((m) => m.key === "tempo").tip;
+  assert(tip(false).startsWith("Turn on"));
+  assert(!tip(true).includes("Turn on"));
+});
+
+test("metronome: the run details and the three affected tooltips say it was on", () => {
+  const check = (metronome) => {
+    const run = analyzeHistory([savedRun({ metronome })])[0];
+    const facts = document.createElement("p");
+    renderRunFacts(facts, run);
+    const noted = describeMetrics(run).filter((m) => m.short.includes("The metronome was on")).map((m) => m.key);
+    return { facts: facts.textContent.includes("metronome on"), noted };
+  };
+  assertDeepEqual(check(true), { facts: true, noted: ["evenness", "tempo", "consistency"] });
+  assertDeepEqual(check(false), { facts: false, noted: [] });
+});
+
+test("tooltip: each line gets its own paragraph, with notes set apart", () => {
+  showTip("What it is.\nHow to read it.\n\nA note.", 100, 100);
+  const text = (selector) => [...document.querySelectorAll(selector)].map((p) => p.textContent);
+  const all = text(".tooltip p");
+  const notes = text(".tooltip .tip-notes p");
+  hideTip();
+  assertDeepEqual(all, ["What it is.", "How to read it.", "A note."]);
+  assertDeepEqual(notes, ["A note."]);
+});
+
+test("tooltips: no line on the report runs two sentences together", () => {
+  const run = analyzeHistory([savedRun({ metronome: true })])[0];
+  const box = document.createElement("div");
+  const tips = [];
+  for (const draw of [renderSubmetrics, renderNoteStrip, renderRadar, (el) => renderProgress(el, [run, run])]) {
+    draw(box, run);
+    tips.push(...[...box.querySelectorAll("[data-tip]")].map((el) => el.dataset.tip));
+  }
+  assert(tips.length > 100, "expected every kind of tooltip");
+  assertDeepEqual(tips.filter((t) => /NaN|undefined/.test(t) || t.split("\n").some((line) => /[.:] \S/.test(line))), []);
+});
+
+test("metronome: progress leaves those runs out of evenness, tempo and consistency only", () => {
+  const dots = (history) => {
+    const box = document.createElement("div");
+    renderProgress(box, analyzeHistory(history));
+    assert(!/NaN|undefined/.test(box.innerHTML), "bad value in a progress chart");
+    return Object.fromEntries([...box.children].map((t) => [t.querySelector("strong").textContent, t.querySelectorAll(".progress-dot").length]));
+  };
+  const mixed = dots(times(6, (i) => savedRun({ metronome: i % 2 === 0 })));
+  assertEqual(mixed["Timing evenness"], 3);
+  assertEqual(mixed["Tempo"], 3);
+  assertEqual(mixed["Hand sync"], 6);
+  assertEqual(mixed["Connection consistency"], 3);
+  assertEqual(mixed["Note connection"], 6);
+  assertEqual(dots(times(3, () => savedRun({ metronome: true })))["Tempo"], 0);
+  assertEqual(dots(times(3, (i) => savedRun({ metronome: i > 0 })))["Tempo"], 1);
 });
 
 test("progress: ordinary ups and downs are not called progress", () => {

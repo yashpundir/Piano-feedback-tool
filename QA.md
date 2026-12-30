@@ -1334,3 +1334,33 @@ stay on the list. Built as the habit detector, §9.
 
 No. One says what to fix, the other whether it is working. But showing only timing evenness
 was arbitrary, so it now charts every headline metric.
+
+---
+
+## Batch 11 — 2026-12-31
+
+### Why did nearly flat playing (55 to 70) score 76% for dynamics?
+
+The score compared shape only, after stretching the player's own range to fill the chart, so
+flat playing got about 52% and nothing realistic got near 0. It now scores the way up and the
+way down on direction and size. Flat, random and backwards playing land at or near 0. See §7.3.
+Stored runs are rescored from their raw notes, so progress charts stay consistent.
+
+### Why didn't the range warning appear?
+
+It triggered, but only the three strongest findings are shown and it was always outranked by
+the many small wrong-way steps that flat playing also has. It is now a warning above the
+findings, shown whenever a hand covers less than 30.
+
+### Why was 71% accuracy "On track"?
+
+All metrics shared one pair of cut-offs. Accuracy now needs 95% for "On track" and 85% for
+"Getting there". Both are still judgements.
+
+### Should runs with the metronome on count the same?
+
+Not for evenness, tempo, drift and connection consistency, which the click can steady: those runs are left out
+of habits and progress for these, and count for everything else. The run's own report is
+unchanged. Connection itself still counts: the effect there is about
+1 point for a typical shaky pulse. §8 has the reasoning per metric. Before batch 9 the metronome box could be ticked
+but made no sound, so a few older runs may be left out needlessly.

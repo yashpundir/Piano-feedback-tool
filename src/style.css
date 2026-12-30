@@ -327,7 +327,7 @@ select, input[type="number"] {
   position: fixed;
   z-index: 60;
   max-width: 290px;
-  padding: 0.5rem 0.75rem;
+  padding: 0.65rem 0.85rem;
   border-radius: 8px;
   background: var(--olive-900);
   color: #fff;
@@ -336,6 +336,10 @@ select, input[type="number"] {
   pointer-events: none;
   box-shadow: 0 4px 16px rgb(47 55 24 / 0.25);
 }
+
+.tooltip p { margin: 0; }
+.tooltip p + p { margin-top: 0.4rem; }
+.tip-notes { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--olive-700); font-size: 0.82rem; color: var(--olive-200); }
 
 .guide {
   position: fixed;

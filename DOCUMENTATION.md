@@ -701,30 +701,47 @@ Worked values for the default $N = 29$, $k = 14$:
 Note the symmetry: $u_{13} = u_{15}$ and $u_7 = u_{21}$. That is the "return
 symmetrically" instruction expressed numerically.
 
-$u$ is used in two places: directly in `shape` below (compared against min-max
-normalised actual velocities), and rescaled back into velocity units as
-$\hat{v}_i = \min v + u_i(\max v - \min v)$ for the per-note residuals in §7.5.
+$u$ is used in two places: directly in the dynamics score below, and rescaled into velocity
+units as $\hat{v}_i = \min v + u_i(\max v - \min v)$ for the per-note residuals in §7.5.
 
-#### Shape fidelity — scale-invariant
+#### Dynamics score
 
-Min-max normalise the actual velocities so that shape is judged independently of how
-loud the player was overall:
+The way up (notes $0..k$) and the way down (notes $k..N-1$) are scored separately, then
+averaged. The top note belongs to both. For each half $h$:
 
-$$\tilde{v}_i = \frac{v_i - \min_j v_j}{\max_j v_j - \min_j v_j}$$
+$$\boxed{\ \text{score}_h = \max(0,\ r_h) \cdot \min\left(1,\ \frac{\text{range}_h}{30}\right) \ }
+\qquad \text{score} = \tfrac12(\text{score}_\text{up} + \text{score}_\text{down})$$
 
-$$\boxed{\ \text{shape} = 1 - \frac{1}{N}\sum_{i=0}^{N-1} \left| \tilde{v}_i - u_i \right| \ } \qquad \in [0, 1]$$
+- $r_h$ is the Pearson correlation between the velocities and $u$ in that half: did loudness
+  move steadily in the right direction? It is 0 if the velocity never changes.
+- $\text{range}_h$ is loudest minus softest in that half: was the change big enough?
 
-Mean absolute error is used rather than Pearson correlation against $u$. Correlation
-gives a similar ranking, but MAE is simpler and far easier to explain to a player.
+A half with fewer than three notes (an abandoned run) is left out.
+
+This replaced $1 - \text{mean}\lvert\tilde{v}_i - u_i\rvert$, the average distance from the triangle
+after stretching the player's own range to fill 0 to 1. That measure could not fail anyone.
+Medians of 1,000 simulated runs per row, $N = 29$:
+
+| Playing | Old | New |
+|---|---|---|
+| Every note equally loud | 52% | 0% |
+| Loud, soft, loud | 48% | 0% |
+| Flat, with one soft and one loud note | 72% | 5% |
+| Random within 55–70 | 65% | 3% |
+| Slight rise and fall, 55–70 | 86% | 42% |
+| Grows throughout, never fades | 66% | 42% |
+| Clear rise and fall, 40–90, slightly uneven | 93% | 97% |
+
+Rescaling the old score so flat playing gave 0 was tried and rejected: flat playing with two
+odd notes still got 42%. The halves are separate because, over the whole run, growing
+steadily and never fading correlates at zero, though half the job was done.
 
 #### Dynamic range — absolute
 
-Shape alone is blind to size. A run of 62 → 71 → 62 traces a perfect triangle and is a
-musically useless crescendo, so range is scored separately:
-
 $$\boxed{\ \text{range} = \max_i v_i - \min_i v_i \ }$$
 
-v1 threshold: below about 30 velocity units the player is not really doing the exercise.
+Below 30 velocity units (`MIN_RANGE`) the player is not really doing the exercise, so the
+report always shows a warning above the findings. The 30 is a judgement, not a calibrated value.
 
 #### Reversals and lumpiness
 
@@ -933,7 +950,7 @@ bulges above the straight ramp has *every* mid-run note sitting high:
 | Convex crescendo **and** heavy note | +15 | +6 | "this note is 15 units loud" ✗ | **+9** ✓ |
 
 In the first case nothing is wrong with that note — the crescendo's *shape* is off, and
-`shape` already scores exactly that. Reporting the raw residual would invent a per-note
+the dynamics score already covers exactly that. Reporting the raw residual would invent a per-note
 fault that does not exist, and in the third case would overstate a real one.
 
 **So the consistency detector must compare each position against the rest of its own run,
@@ -1113,7 +1130,7 @@ Three levels, none of which removes any detail:
 
 - **Tooltips** on every headline metric, spider-chart point, strip cell and chart position.
 - **A plain status** beside each number: On track, Getting there or Needs work. These are
-  the same 70% / 40% cuts described under Layer 2, so they are equally uncalibrated.
+  the cuts described under Layer 2, so they are equally uncalibrated.
 - **"How do I read this?"**, top right, which walks through the report in 14 steps,
   highlighting each part and explaining it with the player's own numbers.
 
@@ -1131,6 +1148,22 @@ runs, and only if the median of the last three (so one odd run can't decide it) 
 more than both 0.05 and the standard deviation of those earlier runs. This compares the
 player with themselves, so it needs no calibration.
 
+**Metronome runs are left out of timing evenness, tempo and connection consistency**, both
+here and in the matching habits (§9: evenness, tempo, drift, consistency). The click steadies the pulse, so switching it on would
+otherwise read as "Improving". The run's own report still shows all three figures, with
+"metronome on" in the run details line and a note in those three tooltips. Everything else counts:
+
+| Metric | Does a steadier pulse move it? |
+|---|---|
+| Evenness, tempo, drift | Directly: they measure the pulse |
+| Hand sync | No. It compares the hands with each other. In simulation it stayed at 83% while evenness went from 88% to 44% |
+| Connection | Barely, so it counts. At worst 80% to 79% for a somewhat shaky pulse (15 ms) and 74% for a very shaky one (30 ms), about the 5 points "Improving" needs |
+| Consistency | Not if keys are released relative to the next note; but if each is held for a fixed time, 84% to 76% (15 ms) and 60% (30 ms). Enough to show a false "Improving", so left out |
+| Accuracy, dynamics, balance | No: none of them uses timing |
+
+This is about the arithmetic only. A click could also change how someone plays, for example
+by taking their attention, which needs real players to test.
+
 This is not a repeat of "What to work on": that section says what to fix, and this one says
 whether fixing it is working. It also shows metrics with no fault to report.
 
@@ -1139,7 +1172,7 @@ whether fixing it is working. It also shows metrics with no fault to report.
 > **What is known and what is guessed.** The *edge* needs no data. It is fixed by the
 > exercise: every note right, 0 ms between hands, perfectly even spacing. What needs data is
 > everything short of it: how far from perfect is still good playing. The divisors below
-> decide how fast a point moves inwards, and those, with the 70% / 40% labels, are guesses
+> decide how fast a point moves inwards, and those, with the label cut-offs, are guesses
 > until they are calibrated against real players (§14, v2.1). Spokes are therefore not
 > comparable with each other: 80% on one is not "as good as" 80% on another.
 
@@ -1156,12 +1189,14 @@ it has not earned:
 | Timing evenness | jitter as % | $1 - \text{jitter} / 0.2$ |
 | Tempo | signed offset as % | $1 - \lvert\text{offset}\rvert / 0.2$ |
 | Hand sync | error in ms | $1 - \text{sync\_error} / 50$ |
-| Dynamics shape | mean shape as % | $\text{shape}$ |
+| Dynamics | mean dynamics score of the two hands as % | $\text{score}$ (§7.3) |
 | Note connection | $\overline{\text{articulation\_abs}}$ across hands, shown as % of a note | $1 - \overline{\text{abs}} / 0.5$ |
 | Connection consistency | $\overline{\text{articulation\_var}}$ across hands, shown as ± % of a note | $1 - \overline{\text{var}} / 0.3$ |
 | Hand balance | which hand is softer, and by how many velocity units | $1 - \lvert\text{balance}\rvert / 30$ |
 
 Fractions are clamped to $[0,1]$ and marked olive above 70%, amber above 40%, red below.
+Note accuracy is stricter, olive from 95% and amber from 85%: under the shared cuts, 17 bad
+notes out of 58 read "On track".
 A metric that was not measured gets no point and the outline breaks around it; drawing it
 at the centre would report a fault nobody measured. The enclosed *area* means nothing: it
 depends on the order of the spokes.
@@ -1216,11 +1251,11 @@ left is plum: olive with a red or terracotta fails for red-green colour blindnes
 > (§7.7). The chart therefore draws a single reference from the pooled min and max across
 > both hands.
 >
-> The trade-off, stated plainly: `shape` is still computed **per hand** against that
+> The trade-off, stated plainly: the dynamics score is still computed **per hand** against that
 > hand's own rescaled ramp, so a uniformly quieter hand will sit below this single
 > reference line without necessarily having a shape problem. That offset is what the
-> `balance` metric measures, and the per-hand `shape` percentages in Layer 2 are the
-> numbers to trust for shape. The line is a visual reference, not the metric.
+> `balance` metric measures, and the dynamics score in Layer 2 is the
+> number to trust for shape. The line is a visual reference, not the metric.
 
 ---
 
@@ -1241,7 +1276,7 @@ counts. Runs with fewer than half the expected notes are ignored.
 
 | Rule | Value | Why |
 |---|---|---|
-| Window | last 10 runs | Using all history would keep reporting habits the player has already fixed |
+| Window | last 10 usable runs, from the last 20 | Using all history would keep reporting habits the player has already fixed |
 | Whole-run habit | in at least 3 runs and 60% of those measured | Repetition is what separates a habit from noise |
 | Single-note habit | at least 5 runs, 70% of them, and a mean at least 4 standard errors from zero | Over a hundred positions are scanned, so something always looks consistent by luck |
 | Ranking | share of runs × median size ÷ threshold, size capped at 4 | Puts different units on one footing. A heuristic, not calibrated |
@@ -1283,7 +1318,6 @@ Each candidate finding carries a severity, and the three highest survive:
 | Hand sync lead | $\lvert\text{bias}\rvert > 5$ ms | $\lvert\text{bias}\rvert / 5$ |
 | Crescendo dips | any reversal at step $i < k$ | count of those reversals |
 | Diminuendo swells | any reversal at step $i \ge k$ | count of those reversals |
-| Narrow dynamic range | $\text{range} < 30$ | $(30 - \text{range})/10$ |
 | Wrong tempo | $\lvert\text{offset}\rvert > 0.05$ | $\lvert\text{offset}\rvert \times 10$ |
 | Tempo drift | $\lvert\text{drift}\rvert > 0.1$ | $\lvert\text{drift}\rvert \times 5$ |
 | Uneven notes | $\text{jitter} > 0.08$ | $\text{jitter} \times 8$ |
@@ -1296,8 +1330,8 @@ Severities are normalised by their own trigger threshold, so a metric at twice i
 threshold outranks one at 1.1× its threshold regardless of unit. This is a heuristic
 ranking, not a calibrated one.
 
-Pedal and hand-mismatch warnings are surfaced **separately and above** the findings —
-they are reliability caveats about the whole report, not findings to rank against
+Pedal, hand-mismatch and narrow-range warnings are surfaced **separately and above** the findings —
+they must always show, so they are not ranked against
 crescendo dips.
 
 Example output:
@@ -1337,8 +1371,8 @@ these objects):
     },
     "correctness": { "M": 58, "S": 0, "I": 1, "D": 0, "accuracy": 0.983 },
     "dynamics": {
-      "R": { "shape": 0.91, "range": 58, "reversals": [4, 9], "lumpiness": 0.22 },
-      "L": { "shape": 0.87, "range": 44, "reversals": [9],    "lumpiness": 0.31 }
+      "R": { "score": 0.91, "range": 58, "reversals": [4, 9], "lumpiness": 0.22 },
+      "L": { "score": 0.87, "range": 44, "reversals": [9],    "lumpiness": 0.31 }
     },
     "sync": { "bias": -8.4, "error": 11.2 },
     "legato": {
@@ -1455,7 +1489,7 @@ metric is `null` and every unreliable run carries a visible flag.
 | Timing decomposition (offset, drift, jitter) on the paired timeline | ✅ |
 | Per-hand timing + drift difference, with drill-down panel and finding | ✅ |
 | Note correctness — greedy aligner with lookahead | ✅ |
-| Dynamics — shape, range, reversals, lumpiness, per hand | ✅ |
+| Dynamics — score, range, reversals, lumpiness, per hand | ✅ |
 | Hand synchronisation — bias and error | ✅ |
 | Per-note velocity and timing residuals (strip + habit detector) | ✅ |
 | Legato — signed mean, unsigned mean and variance, per hand, all three surfaced | ✅ |
@@ -1510,7 +1544,7 @@ Suggested default weights, reflecting that dynamics is the point of this exercis
 
 | Metric | Weight |
 |---|---|
-| Dynamics (shape + range + reversals + lumpiness) | 0.40 |
+| Dynamics (score + reversals + lumpiness) | 0.40 |
 | Timing (jitter + drift + offset) | 0.25 |
 | Hand sync | 0.15 |
 | Note correctness | 0.10 |
@@ -1589,7 +1623,7 @@ p-value.
 
 1. **Compare each position against the rest of its own run, not against zero.** A
    player whose whole crescendo bulges has every note high; without the contrast the
-   detector flags everything and duplicates what `shape` already measures. This applies
+   detector flags everything and duplicates what the dynamics score already measures. This applies
    to every metric it is extended to.
 2. **Fingering may annotate a finding, never gate it.** If flagged positions coincide
    with standard crossing points, the dormant tables in `src/scale.js` can append a

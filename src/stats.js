@@ -24,3 +24,18 @@ export function linreg(y) {
   const a = meanY - b * meanI;
   return { a, b, residuals: y.map((v, i) => v - (a + b * i)) };
 }
+
+// Pearson correlation, or 0 when either side never changes.
+export function correlation(x, y) {
+  const mx = mean(x);
+  const my = mean(y);
+  let xy = 0;
+  let xx = 0;
+  let yy = 0;
+  x.forEach((v, i) => {
+    xy += (v - mx) * (y[i] - my);
+    xx += (v - mx) ** 2;
+    yy += (y[i] - my) ** 2;
+  });
+  return xx === 0 || yy === 0 ? 0 : xy / Math.sqrt(xx * yy);
+}

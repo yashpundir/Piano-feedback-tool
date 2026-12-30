@@ -1,7 +1,7 @@
 // Turns ONE run's metrics into at most three prioritised, plain-English findings (§9).
 // Habits across runs, which the report leads with, are in patterns.js.
-// Pedal and hand-mismatch flags are surfaced separately by the caller — they are reliability
-// warnings, not findings to rank against the rest.
+// Pedal, hand-mismatch and narrow-range flags are surfaced separately by the caller — they must
+// always show, so they are not ranked against the rest.
 export function generateFindings(run) {
   const m = run.metrics;
   const candidates = [];
@@ -52,12 +52,6 @@ export function generateFindings(run) {
       candidates.push({
         severity: swells.length,
         text: `Your ${label}-hand diminuendo got louder instead of softer ${locationPhrase(swells)}.`,
-      });
-    }
-    if (d.range < 30) {
-      candidates.push({
-        severity: (30 - d.range) / 10,
-        text: `Your ${label}-hand dynamic range is only ${d.range.toFixed(0)} — grow more from soft to loud.`,
       });
     }
   }

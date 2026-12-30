@@ -55,7 +55,7 @@ refuses to run without it.
 
 Working today: MIDI capture and device picking, C major in 1–4 octaves, and the full
 metric set — timing (tempo offset, drift, jitter, per hand and combined), note accuracy
-by edit-distance alignment, dynamics (shape, range, reversals, lumpiness), hand
+by edit-distance alignment, dynamics (score, range, reversals, lumpiness), hand
 synchronisation, per-note velocity and timing residuals, legato, hand balance and
 sustain-pedal detection. An optional metronome
 clicks at the target tempo. The report gives a spider chart, a per-note strip, a velocity chart against
